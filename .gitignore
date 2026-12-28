@@ -6,3 +6,5 @@ indx_dock_rail*
 cad/reference/
 .DS_Store
 ._*
+# git bundle from the cloud session; history now lives in this repo
+voron24-indx-front-docks.bundle
