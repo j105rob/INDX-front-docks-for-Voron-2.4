@@ -1,0 +1,148 @@
+# Bondtech INDX front docks for the Voron 2.4 (no gantry flip)
+
+Mount the four Bondtech INDX tool docks on a **1515 crossbar across the front of a Voron 2.4 gantry**, so the
+tool changer works without flipping the gantry to put the docks at the back.
+
+The crossbar rides on the gantry (it moves in Z with the gantry). Tool changes are pure XY moves at any Z height,
+which is what the INDX firmware expects.
+
+![Overview](docs/img/overview.png)
+
+> Status: **designed and clearance-checked in CAD, not yet printed or tested.** Built for a Voron 2.4r2 350 with
+> stock front idlers geometry (ChaoticLab machined tensioners on the author's machine). Check the clearances on
+> your own printer before printing (see "Before you print").
+
+## How it works
+
+```
+ top view, left front corner (right side is a mirror image)
+
+   Y extrusion (2020)    front idler / tensioner
+   ┌──────────────────┐┌───────┐
+   │  ░░ top plate ░░ ││       │   top plate: 2x M5 into the Y extrusion top slot,
+   │  ░░ (bracket) ░░ ││       │   just behind the Z belt clamp
+   └──────────────────┘└───────┘
+                          ║ arm (bracket), runs forward inboard of the idler, 2 mm gap
+                          ║
+                    socket╠══════════════ 1515 crossbar ══════════════  docks hang on the bar
+```
+
+* **Bracket (L/R):** a C-shaped part. Its top plate sits on the top face of the gantry Y extrusion, behind the
+  front idler's Z belt clamp, and bridges over both belt runs. An arm drops down inboard of the front idler and runs
+  forward, so the bar ends land in front of the idlers at the same height as the Y extrusions (no 20 mm step).
+* **Socket (L/R):** takes the bar end, and bolts to the arm through two **vertical slots (±5 mm)** so you can set
+  the dock height with Bondtech's alignment jig.
+* **1515 crossbar:** bought extrusion, cut to length. Bondtech's "INDX Tool Dock 1515" (MakerBeam XL 15×15
+  profile, standard 1515 fits) clamp onto it at 42 mm pitch.
+
+The bar position comes from Bondtech's own reference model (`INDX_simplified_1.19.step`) mounted on the Voron
+X carriage with Bondtech's MGN12 X-carriage adapter: with a tool seated in a dock, the bar centre sits 6.2 mm above
+the Y-extrusion centre plane.
+
+## Bill of materials (per printer)
+
+| Qty | Part | Notes |
+|---|---|---|
+| 1 | Bracket L, Bracket R (printed) | `stl/indx_front_dock_bracket_l.stl`, `_r.stl` |
+| 1 | Socket L, Socket R (printed) | `stl/indx_front_dock_socket_l.stl`, `_r.stl` |
+| 1 | 1515 extrusion, **392 mm** (350 printer) | 300 printer: 342 mm; 250: 292 mm. Measure between your sockets. |
+| 4 | Bondtech INDX Tool Dock 1515 | Bondtech part ACC01STS41816 |
+| 4 | M5×12 BHCS + 2020 drop-in T-nut | top plates into the Y-extrusion top slot (2 per side) |
+| 4 | M3×10 SHCS + M3 washer | socket to bracket arm (2 per side, through the slots) |
+| 4 | M3 heat-set insert, Voron standard (M3×5×4) | in the bracket arms |
+| 4 | M3×8 SHCS + 1515 T-nut (M3) | socket clamps the bar (top and front wall, per side) |
+
+The docks come with their own hardware from Bondtech.
+
+## Printing
+
+Voron standard settings: 0.4 nozzle, 0.2 layer, 4 walls, 5 top/bottom, 40 % infill, ABS or ASA. No supports:
+horizontal holes are teardrops.
+
+| Part | Orientation |
+|---|---|
+| Bracket L/R | top face of the plate down on the bed (the key that goes into the extrusion slot points up) |
+| Socket L/R | flange face (the face that touches the bracket arm) down on the bed |
+
+The STLs are exported in the printer's coordinate frame, so rotate them in the slicer.
+
+## Assembly
+
+1. Heat-set the four M3 inserts into the inboard faces of the bracket arms.
+2. Drop two M5 T-nuts into the top slot of each gantry Y extrusion, behind the Z belt clamp at the front.
+3. Set each bracket on the Y extrusion (key in the slot), slide it forward until it is about 1 mm behind the Z
+   belt clamp, and tighten the M5 screws. The arm must not touch the front idler or tensioner (2 mm gap by design).
+4. Put two M3 T-nuts in the top and front slots of each end of the 1515, push the sockets on, tighten lightly.
+5. Bolt the sockets to the arms (M3×10 through the slots) at mid-slot.
+6. Clamp the docks onto the bar, roughly 42 mm apart and centred on the gantry.
+7. Follow Bondtech's dock calibration: with a tool in the head and the alignment jig
+   (`INDX_Dock_calibration_tool.stl` in Bondtech's repo), set the bar height with the socket slots and the dock
+   X positions on the bar, then run `CAL_SET_DOCK_Y` and `CALIBRATE_DOCK_X TOOL=n`.
+
+## Bed position and lost Y travel
+
+Front docks cost Y travel. With the defaults (350 printer):
+
+* The front of the bar sits at y = -61 mm in the stock CAD frame, and the head stops 3 mm short of the bracket top
+  plate when it docks.
+* INDX keeps the printing nozzle at least 26 mm behind the parked tools (`clearance_y`), so the **first printable
+  nozzle position is about 65 mm behind the bar front face**.
+* The INDX nozzle sits about 5 mm further forward on the carriage than a Stealthburner, which costs about 5 mm at
+  the back.
+* Net result on a 350: about **290 mm of usable Y** (stock about 343 mm).
+
+Moving the bed does not get the travel back: the head's rear limit is set by the XY joints at the A/B drives. What
+moving the bed does fix is where that travel lands. **Shift the bed back about 50 mm** so the printable band sits on
+the plate and the parked tools (which hang 2 mm above nozzle height) are not over the bed's front edge.
+
+## Before you print
+
+The CAD checks used the stock Voron 2.4r2 350 assembly. Check these on your printer:
+
+* **Front idler inboard face.** The arm runs 2 mm inboard of the front idler/tensioner (stock geometry: idler inner
+  face 26 mm inboard of the Y-extrusion inner face). Aftermarket tensioners (ChaoticLab etc.) may be wider: measure
+  and set `idler_inner` in the script.
+* **Z belt clamp length.** The top plate starts 1 mm behind it (`idler_rear`).
+* **Height range.** ±5 mm of slot travel covers the usual tolerance stack. If your dock height is off by more,
+  change `bar_zc`.
+
+Clearances measured in CAD (350, defaults): bracket to Z belt clamp 1.0 mm, to front idler top 1.0 mm, to tensioner
+2.0 mm, to belts 2.0 mm, to the XY joints at the docking position 3.2 mm, to the side panels 4 mm. Docks to the top
+front frame extrusion at Z max: about 30 mm.
+
+## Klipper
+
+Follow Bondtech's Klipper guide (Kalico recommended, or mainline Klipper with `indx_klipper`). Specific to front
+docks:
+
+* `dock_dir: -1` (docks are at the front, toward Y min).
+* `clearance_y` = highest `tN_dock_y` + 26 mm.
+* Use a single `[homing_override]`: home Y first, then X at `clearance_y`, pick T0, then home Z with T0 (the INDX
+  load cell replaces Voron Tap / the Z endstop). Keep your sensorless-homing current changes inside it.
+* Set `position_min` for Y so the head can reach the docks, and the slicer's bed shape to the printable band.
+
+See `docs/klipper-notes.md`.
+
+## Files
+
+| Path | What |
+|---|---|
+| `scripts/indx_front_dock_brackets.py` | Fusion 360 script that builds everything. All dimensions are parameters at the top. |
+| `stl/` | Printable parts |
+| `cad/indx_front_dock_brackets.step` | Brackets, sockets, reference bar and docks, in the Voron CAD frame |
+| `docs/` | Geometry notes, Klipper notes, renders |
+
+### Regenerating the parts
+
+Open the Voron 2.4r2 assembly in Fusion 360 (direct design is fine), place Bondtech's
+`INDX_simplified_1.19.step` on the X carriage in a component named `INDX Front Dock`, then run the script
+(Utilities > Scripts and Add-Ins, or Fusion's MCP server). It rebuilds the component `Front dock brackets` and
+exports the STLs and STEP next to the script.
+
+## Credits and license
+
+* Bondtech AB for INDX and the 1515 tool dock (<https://github.com/BondtechAB/INDX>, GPL-3.0). The dock geometry in
+  the STEP file is Bondtech's.
+* Voron Design for the Voron 2.4 (<https://github.com/VoronDesign/Voron-2>, GPL-3.0).
+
+This project is licensed under **GPL-3.0-or-later**; see `LICENSE`.
