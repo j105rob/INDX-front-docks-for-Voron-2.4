@@ -266,7 +266,11 @@ def run(_context: str):
     for k in ('plate_y0', 'plate_y1', 'bar_front', 'bar_len', 'arm_x0', 'arm_x1', 'bar_end_x', 'nozzle_min_y'):
         print('%-14s %8.2f' % (k, d[k]))
     import os
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)) if '__file__' in globals() else '/Volumes/share/voron-indx/scripts', '..', 'stl')
+    # Repo's scripts/ folder. When Fusion runs this through an exec/console that does not
+    # set __file__, point INDX_REPO_SCRIPTS at it instead.
+    here = os.path.dirname(os.path.abspath(__file__)) if '__file__' in globals() \
+        else os.environ.get('INDX_REPO_SCRIPTS', os.getcwd())
+    out = os.path.join(here, '..', 'stl')
     out = os.path.normpath(out); os.makedirs(out, exist_ok=True)
     em = des.exportManager
     for b in comp.bRepBodies:
