@@ -272,7 +272,7 @@ sitting. Comment sections out rather than deleting if you prefer a way back.
 | `[neopixel sb_leds]` (Stealthburner) | Replaced by `[neopixel indx]`. |
 | `[filament_switch_sensor]` on the toolhead | INDX exposes its own `[gcode_button endstop]`. |
 | `[temperature_sensor]` for the old toolhead MCU | Gone with the board. |
-| `[safe_z_home]`, if you have it | **Must go.** It and INDX's `[homing_override]` both register `G28`, and Klipper refuses to start with both. |
+| `[safe_z_home]`, if you have it | **Must go.** It and `[homing_override]` both hook `G28`. They do not error — whichever loads second wraps the first — so the behaviour you get depends on load order. `safe_z_home` also drags the head to its `home_xy_position` and homes Z there, bypassing INDX's tool fetch entirely. |
 
 **Keep, but check:**
 
@@ -398,9 +398,14 @@ enable_force_move: True
 Notes on that block:
 
 * **Check for duplicates first.** `[respond]`, `[save_variables]` and `[force_move]` may already be
-  in your config (Mainsail's `mainsail.cfg` ships `[respond]`, for instance). Klipper refuses to
-  start with a section defined twice — if one is already there, set the value in the existing
-  section instead of adding a second.
+  in your config — Mainsail's `mainsail.cfg` ships `[respond]`, for instance. Klipper does **not**
+  error on a repeated section: it parses with `strict=False`, merges them, and the **last** value of
+  a repeated option wins. That is worse than an error — a second `[save_variables]` would silently
+  move your state file. Check before you paste:
+
+  ```bash
+  grep -rn '^\[respond\]\|^\[save_variables\]\|^\[force_move\]' ~/printer_data/config/
+  ```
 * **`[force_move] enable_force_move: True` is not in Bondtech's list but `homing.cfg` needs it.**
   `SET_KINEMATIC_POSITION` — used by the safe Z hop and by the provisional Z home before the probe —
   is only registered when `enable_force_move` is true. Without it `G28` dies with
@@ -411,6 +416,9 @@ Notes on that block:
 * **Mainline Klipper:** delete the two `pullback_*` lines — mainline's `[load_cell_probe]` is a
   different implementation and rejects them (also `disable_pullback_move` and
   `drift_safety_limit`). It also clamps `force_safety_limit` to a minimum of 100.
+* **`sensor_type: ads131m02` comes from the INDX module, not from Klipper.** Mainline Klipper ships
+  `[load_cell_probe]` but not that sensor, so the section will fail to load until `install.sh` has
+  run and Klipper has restarted. Flash and install first, config second.
 * `counts_per_gram` and `reference_tare_counts` are deliberately absent — calibration writes them
   into the `SAVE_CONFIG` block for you. Don't set them by hand.
 * `[resonance_tester]`: set `accel_chip: lis2dw`, not `adxl345`.
@@ -547,6 +555,20 @@ gcode:
 
 Use `tmc2240`/`tmc5160` in those lookups if that is what your A/B drivers are. Keep a copy of your
 edited `homing.cfg` — re-apply the two lines if you ever re-copy the file from Bondtech's repo.
+
+**You may not need any of this.** Plenty of Voron 2.4s home sensorless at full run current with no
+`[homing_override]` at all — check for one in your config before you build the wrappers:
+
+```bash
+grep -rn "homing_override\|SET_TMC_CURRENT" ~/printer_data/config/
+```
+
+Nothing? Then include `homing.cfg` exactly as Bondtech ships it and skip the edit.
+
+**And if your Y endstop is at Y max**, i.e. at the back, opposite the front docks — the usual Voron
+2.4 arrangement (`[stepper_y] homing_positive_dir: true`) — the override already knows: after a Y
+home the head is as far from the docks as it can get, so X homes where it stands and never crosses a
+dock. Front docks and a rear Y endstop are a good combination.
 
 > **Re-tune StallGuard.** The Smart Head is a different mass from a Stealthburner, so your old
 > `driver_SGTHRS` is probably wrong: expect either missed homes or the axis stopping early. Re-tune
@@ -809,10 +831,12 @@ A known Pi 3 USB enumeration bug. Add `dtoverlay=dwc2` on its own line at the en
 
 Add `[force_move]` with `enable_force_move: True` (step 6).
 
-### Klipper won't start: `G28 already registered` / two probes registered
+### `G28` behaves strangely, or Klipper won't start with two probes
 
-You have `[safe_z_home]` as well as INDX's `[homing_override]` — remove `[safe_z_home]`. For probes,
-a Beacon/Cartographer needs `register_as_probe: false`.
+`G28` ignoring the INDX sequence usually means `[safe_z_home]` is still in your config: it and
+`[homing_override]` both hook `G28` without erroring, and the one that loads second wraps the other.
+Remove `[safe_z_home]`. For probes, Klipper *does* refuse two, so a Beacon/Cartographer needs
+`register_as_probe: false`.
 
 ### The head slams into a dock on `G28`
 
