@@ -137,6 +137,9 @@ coordinates are proven.
 > USB, and the CAN position is for RepRapFirmware. Your printer's own CAN bus is a separate thing; the guide says
 > what to keep and what to remove.
 
+The config files themselves are in **[config/](config/)**: `indx-toolhead.cfg` replaces your CAN toolboard include,
+`indx-macros.cfg` replaces `PRINT_START`/`PRINT_END`.
+
 Specific to front docks:
 
 * `dock_dir: -1` (docks are at the front, toward Y min).
@@ -155,6 +158,7 @@ Specific to front docks:
 | `scripts/render_docs_images.py` | Fusion 360 script that re-renders the images in `docs/img` |
 | `stl/` | Printable parts |
 | `cad/indx_front_dock_brackets.step` | Brackets, sockets, reference bar and docks, in the Voron CAD frame |
+| `config/` | Ready-to-use Klipper config: `indx-toolhead.cfg` (replaces the CAN toolboard include) and `indx-macros.cfg` (`PRINT_START`/`PRINT_END`) |
 | `docs/klipper-setup.md` | Flashing the INDX board, Klipper config, bring-up and testing |
 | `docs/geometry.md` | Where every dimension comes from, and the shape parameters |
 | `docs/img/` | Renders |
