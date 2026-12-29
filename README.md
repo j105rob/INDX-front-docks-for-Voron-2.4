@@ -35,6 +35,16 @@ which is what the INDX firmware expects.
 * **1515 crossbar:** bought extrusion, cut to length. Bondtech's "INDX Tool Dock 1515" (MakerBeam XL 15×15
   profile, standard 1515 fits) clamp onto it at 42 mm pitch.
 
+![The two printed parts](docs/img/parts.png)
+
+Both parts are shaped the way Voron and Bondtech parts are: every outside edge is broken by 0.5 mm, the load path
+from the plate into the arm is one large fillet, the arm's underside sweeps up to the plate instead of stepping, the
+arm's nose is rounded below and tapered at 45 degrees on top, and the socket is a rounded plate wrapped around the
+bar tube with a tapered open end. Each part carries a debossed **L** or **R** so the mirrored pairs cannot be
+swapped. None of that touches the fit: the seat on the Y extrusion, the M5 pattern, the T-slot key, the arm position
+inboard of the idler, the bar pocket and the screw positions all come from the `interface` parameters at the top of
+the script, and the `styling` ones below them only change shape. See [docs/geometry.md](docs/geometry.md).
+
 The bar position comes from Bondtech's own reference model (`INDX_simplified_1.19.step`) mounted on the Voron
 X carriage with Bondtech's MGN12 X-carriage adapter: with a tool seated in a dock, the bar centre sits 6.2 mm above
 the Y-extrusion centre plane.
@@ -64,9 +74,15 @@ horizontal holes are teardrops.
 | Bracket L/R | top face of the plate down on the bed (the key that goes into the extrusion slot points up) |
 | Socket L/R | flange face (the face that touches the bracket arm) down on the bed |
 
+Both shapes are built for those orientations: in each one every overhang is 45 degrees or steeper, the rounded
+corners lie in planes that print as vertical walls, and the horizontal holes are teardrops. The L/R mark is on the
+arm's outboard face (bracket) and on the tube's top face (socket), both vertical walls as printed.
+
 The STLs are exported in the printer's coordinate frame, so rotate them in the slicer.
 
 ## Assembly
+
+![The left front corner, bracket on the Y extrusion](docs/img/front_left.png)
 
 1. Heat-set the four M3 inserts into the inboard faces of the bracket arms.
 2. Drop two M5 T-nuts into the top slot of each gantry Y extrusion, behind the Z belt clamp at the front.
@@ -128,6 +144,7 @@ See `docs/klipper-notes.md`.
 | Path | What |
 |---|---|
 | `scripts/indx_front_dock_brackets.py` | Fusion 360 script that builds everything. All dimensions are parameters at the top. |
+| `scripts/render_docs_images.py` | Fusion 360 script that re-renders the images in `docs/img` |
 | `stl/` | Printable parts |
 | `cad/indx_front_dock_brackets.step` | Brackets, sockets, reference bar and docks, in the Voron CAD frame |
 | `docs/` | Geometry notes, Klipper notes, renders |

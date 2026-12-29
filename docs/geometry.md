@@ -43,3 +43,39 @@ tensioner 2.00, belt 2.00, side panel 4.0, XY joints translated to the docking p
 
 Arm strength: a 20 N lateral docking load at the bar end (68 mm lever, 6×30 mm section) gives about 7.6 MPa, under
 the 15 MPa design limit used for printed ABS/ASA. The bar ties both arms together, which shares that load.
+
+## Shape parameters
+
+The parameters in the script are in two blocks. The `interface` block holds everything that touches the printer or
+Bondtech's parts, and is what you measure and change for your machine. The `styling` block below it only changes
+how the parts look; the script asserts that each of those values still fits in the material it is cut from, so a
+radius cannot quietly eat a screw boss or a wall.
+
+| Parameter | Default | What it shapes |
+|---|---|---|
+| `plate_r_out` / `plate_r_in` | 6 / 4 | top plate corners in plan view; the corner where the arm leaves the plate stays square |
+| `arm_nose_r` | 8 | arm front-bottom radius |
+| `arm_nose_ch` | 5 | 45 degree taper on the arm's front top (that corner is on the bed, so a round would be an overhang) |
+| `arm_sweep_r` | 12 | the arm's underside sweeping up to the plate behind the socket |
+| `flange_r` | 7 | socket flange corners |
+| `tube_r` | 1.6 | socket tube corners, bounded by the 4 mm wall against the square bar pocket |
+| `tube_end_ch` | 2.5 | taper on the tube's open end, cut into the solid because a chamfer feature cannot run past `tube_r` |
+| `lead_in` | 1.0 | bar lead-in at the pocket mouth |
+| `blend_r` | 3.0 | fillet at the plate-to-arm junctions |
+| `tube_root_r` | 1.5 | fillet where the tube grows out of the flange |
+| `edge_ch` | 0.5 | break on every remaining sharp outside edge |
+| `label_h`, `label_h_s`, `label_depth` | 8, 5, 0.5 | the L/R marks |
+
+The edge break is applied by classifying every edge of the finished solid as convex or concave (two face normals and
+a point-containment test), taking one edge per tangent chain, and chamfering them in one feature so Fusion blends
+the shared vertices. Thirteen edges on the socket's flange shoulder, where the slot mouths and the tube root fillet
+crowd together, refuse a 0.5 mm chamfer and are left sharp; the script lists them when it runs. They are on an
+inboard face and do not affect the fit.
+
+### Print orientation and what it allows
+
+The bracket prints with the top face of its plate on the bed, so model -Z is print "up"; the socket prints on its
+flange face, so model +X is print "up". Every styling cut is chosen against that: the bed-side plane of each part is
+left flat and sharp, rounds go on the faces pointing away from the bed, and anything that has to come off a bed-side
+corner is a 45 degree chamfer. The heat-set insert holes and the bar screw holes are teardrops aimed at each part's
+own print "up".
