@@ -21,11 +21,26 @@ def _comp(root, name):
     return None
 
 
-def show_all(root, on=True):
-    for o in root.occurrences:
+# hidden in every shot: the stock toolhead the INDX head replaces, and Bondtech's reference
+# head, whose two docks sit in the reference position rather than on this bar
+ALWAYS_OFF = ('Toolheads:1', 'X Carriage:1', 'INDX reference (Bondtech, GPL-3.0):1')
+
+
+def snapshot(root):
+    return [(o, o.isLightBulbOn) for o in root.allOccurrences]
+
+
+def restore(state):
+    for o, on in state:
         o.isLightBulbOn = on
+
+
+def show_all(root):
+    for o in root.occurrences:
+        o.isLightBulbOn = True
         for s in o.component.occurrences:
-            s.isLightBulbOn = on
+            s.isLightBulbOn = True
+    hide_always(root)
 
 
 def only(root, names):
@@ -35,6 +50,13 @@ def only(root, names):
         if o.isLightBulbOn:
             for s in o.component.occurrences:
                 s.isLightBulbOn = True
+    hide_always(root)
+
+
+def hide_always(root):
+    for o in root.allOccurrences:
+        if o.name in ALWAYS_OFF:
+            o.isLightBulbOn = False
 
 
 def shot(app, path, target, eye, extents, fit=False, zoom=1.0):
@@ -68,22 +90,18 @@ def run(_context: str):
     os.makedirs(out, exist_ok=True)
     fdb = _comp(root, 'Front dock brackets')
     bodies = {b.name: b for b in fdb.component.bRepBodies}
+    was = snapshot(root)
 
     # 1. the two printed parts on their own
     only(root, ('INDX Front Dock:1',))
     for name, b in bodies.items():
         b.isLightBulbOn = name in ('Bracket L', 'Socket L')
-    ref = _comp(root, 'INDX reference (Bondtech, GPL-3.0)')
-    if ref:
-        ref.isLightBulbOn = False
     shot(app, os.path.join(out, 'parts.png'), (-95, -41, 83), (-230, -190, 170), 95)
 
     # 2. the left front corner, in the gantry
     only(root, ('Gantry:1', 'INDX Front Dock:1'))
     for name, b in bodies.items():
         b.isLightBulbOn = True
-    if ref:
-        ref.isLightBulbOn = False
     g = _comp(root, 'Gantry')
     for s in g.component.occurrences:
         if s.name in ('X Cable Chain:1', 'Y Cable Chain:1', 'Z_Chain_Guide:1'):
@@ -91,9 +109,11 @@ def run(_context: str):
     shot(app, os.path.join(out, 'front_left.png'), (-60, -45, 84), (-230, -230, 190), 150)
 
     # 3. the whole printer
-    show_all(root, True)
-    if ref:
-        ref.isLightBulbOn = False
+    show_all(root)
     shot(app, os.path.join(out, 'overview.png'), (127, 175, 250), (-400, -800, 700), 600,
          fit=True, zoom=0.85)
+
+    restore(was)
+    for name, b in bodies.items():
+        b.isLightBulbOn = True
     print('wrote to', out)
