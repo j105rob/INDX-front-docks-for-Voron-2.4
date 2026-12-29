@@ -1,0 +1,868 @@
+# Flashing the INDX board and setting up Klipper
+
+A step-by-step guide for putting a Bondtech INDX Smart Head on an existing Voron 2.4 that runs
+Klipper, with the docks on a **front crossbar** (this repo's brackets). Everything here is done over
+SSH to the printer's Raspberry Pi and in your `printer.cfg`.
+
+This is a companion to Bondtech's own wiki, not a replacement:
+<https://github.com/BondtechAB/INDX>. Where the two disagree, Bondtech is right — tell us and we'll
+fix this page. Front-dock specifics (`dock_dir`, `clearance_y`, `position_min`, homing order) are
+the part you will not find there.
+
+> **Status:** the bracket geometry in this repo is designed and clearance-checked in CAD but has not
+> been printed or run. The Klipper steps below follow Bondtech's documentation and the
+> `indx_klipper` sources (read 2026-12-29); they have not been executed end to end on a machine.
+> Treat every move near the docks as untested and keep a hand on the emergency stop.
+
+---
+
+## "I'm using CANbus" — read this first
+
+Two different CAN buses get confused here, so to be explicit:
+
+**On Klipper and Kalico the INDX Smart Head connects over USB, not CAN.** The INDX MCU PCB and the
+Link Board each have a CAN/USB mode switch. **Both go to USB.** The CAN position exists for
+RepRapFirmware (Duet) and will not talk to Klipper.
+
+That is not a downgrade. The Link Board is a powered USB bridge with an isolator, reverse-polarity
+protection and a 4 A fuse, and it deliberately caps the link at 12 Mbps Full Speed because that is
+far more robust in a noisy printer than High Speed. The cable from the Link Board to the head is the
+same 4-wire XT30 link either way; only what is carried on the data pair changes.
+
+**Your printer's existing CAN bus is a separate question.** The CAN toolhead board you have now (EBB
+SB2209/2240, Nitehawk, etc.) comes off with the old toolhead, and its `[mcu]` section comes out of
+`printer.cfg`. What happens to the bus itself depends on how it is wired:
+
+| Your setup | What to do |
+|---|---|
+| **USB-to-CAN adapter** (U2C, CANable, …) feeding only the toolhead board | The adapter has nothing left to talk to. Leave it powered and wired if you like — an idle `can0` interface is harmless — or pull it. Nothing in `printer.cfg` references it once the toolhead `[mcu]` is gone. |
+| **Main board in CAN-bridge mode** (your main `[mcu]` has a `canbus_uuid:` line) | **Leave the main board alone.** Do not reflash it, do not remove its `[mcu]`, do not touch `can0`. Only the toolhead board's `[mcu]` section goes. |
+| Other boards on the same bus (toolboard + extra MCU) | Only remove the toolhead board's `[mcu]`. |
+
+To see which you have:
+
+```bash
+grep -n -A4 '^\[mcu' ~/printer_data/config/printer.cfg
+```
+
+A `[mcu]` with `serial: /dev/serial/by-id/...` is a USB main board; a `[mcu]` with `canbus_uuid:` is
+a bridge or a board on the bus. To list what is actually on the bus right now:
+
+```bash
+~/klippy-env/bin/python ~/klipper/scripts/canbus_query.py can0
+```
+
+Do not put the Smart Head on your existing CAN bus. It is not supported under Klipper, and you would
+be giving up the Link Board's isolation.
+
+---
+
+## What you need
+
+* The Smart Head, Link Board, INDX Link Cable (XT30) and the 24 V AWG18 leads from the kit.
+* **A USB-C data cable, Pi → Link Board** — not included, and not a charge-only cable. The total USB
+  run (Pi→Link Board plus Link Board→head) must stay **under 2 m**.
+* A jumper for the **CAN RESET** header on the INDX MCU PCB (for the first flash).
+* SSH access to the printer host. On Windows use PuTTY
+  (<https://www.chiark.greenend.org.uk/~sgtatham/putty/latest.html> — `putty.org` is not the
+  project's site); on macOS/Linux just `ssh pi@<printer-ip>`.
+* Kalico, or mainline Klipper. **Kalico is Bondtech's recommendation** and is a lot less work: the
+  host module, the MCU firmware and the full `[load_cell_probe]` feature set are built in.
+
+Everything below assumes the stock paths `~/klipper`, `~/klippy-env` and
+`~/printer_data/config`. Adjust if yours differ.
+
+---
+
+## Step 1 — Back up, and write down what you have
+
+```bash
+ssh pi@<printer-ip>
+cd ~/printer_data/config
+cp printer.cfg printer.cfg.pre-indx
+grep -n '^\[' printer.cfg > ~/pre-indx-sections.txt
+ls /dev/serial/by-id/ > ~/pre-indx-serials.txt
+```
+
+Keep `printer.cfg.pre-indx`. You will want to copy sensorless-homing currents, QGL points, stepper
+limits and macros out of it, and you want a way back if the conversion stalls halfway.
+
+Also note your firmware: `cd ~/klipper && git log -1 --oneline && git remote -v`. If the remote is
+`KalicoCrew/kalico`, you are on Kalico.
+
+---
+
+## Step 2 — Wiring and the two mode switches
+
+```
+24V PSU ───────────────────────────────┐ 24V + GND (AWG18 leads, horseshoe terminals)
+                                       ▼
+Raspberry Pi ── USB-C data cable ──► Link Board ── XT30 Link Cable ──► INDX MCU PCB (in the head)
+```
+
+1. Power off the printer at the mains and let the PSU bleed down.
+2. Remove the old toolhead and its CAN board; the only cable going to the Smart Head is the Link
+   Cable.
+3. **Set the mode switch on the INDX MCU PCB (inside the Smart Head) to USB.** You need the head
+   open to reach it, so do it before you mount everything up.
+4. **Set the mode switch on the Link Board to USB.** The two must match.
+5. Mount the Link Board where the 100 cm Link Cable can reach the head *at the front of the gantry*
+   with the head at both front corners, and where the USB run stays under 2 m. On a 2.4 the gantry
+   near the cable-chain exit usually works better than the electronics bay.
+6. 24 V + GND from the PSU to the Link Board, then the Link Cable to the head, then USB to the Pi.
+
+Power on. On the Link Board and the head you should get the VIN (blue) and 3V3 (green) LEDs.
+
+> **FFC warning:** if you ever separate the two PCBs inside the head, insert the 20-way flat cables
+> dead straight — an angled insert shorts pins and powering up afterwards will likely kill the board.
+> The latch on the INDX MCU PCB is *unlocked when up*; push it **down** to lock.
+
+---
+
+## Step 3 — Flash the INDX MCU PCB
+
+The board ships without usable firmware, so this has to happen before Klipper can see it. The chip is
+a SAME51J19A; the bootloader lives in the first 16 KB and the application is flashed at `0x4000`.
+
+### 3.1 Install the build tools (once)
+
+```bash
+sudo apt update
+sudo apt install -y build-essential gcc-arm-none-eabi binutils-arm-none-eabi \
+                    libnewlib-arm-none-eabi libusb-1.0-0 python3-dev
+```
+
+(If you have flashed a Klipper board from this Pi before, these are already there.)
+
+### 3.2 Put the board into the bootloader
+
+With the printer **powered off**, fit the **CAN RESET** jumper on the INDX MCU PCB, then power up.
+The front LEDs blink blue in DFU mode. Check the host sees it:
+
+```bash
+lsusb | grep -i 04d8:e483
+```
+
+You want a line naming **"INDX Toolboard Bootloader"** / Bondtech AB. Nothing? Re-seat the Link
+Cable, confirm both switches are on USB, and see *Link Board not detected* in Troubleshooting below
+(Pi 3 owners especially).
+
+> The running firmware uses the same `04d8:e483` VID:PID as the bootloader. Tell them apart by the
+> product string, or by `ls /dev/serial/by-id/` — a `usb-Bondtech_INDX...` entry means the board is
+> running firmware, not sitting in the bootloader.
+
+### 3.3a Flash — Kalico (recommended)
+
+Kalico ships the INDX board config and the MCU sources. Nothing to install:
+
+```bash
+cd ~/klipper
+KCONFIG_CONFIG=board_configs/bondtech_indx_usb.config make
+KCONFIG_CONFIG=board_configs/bondtech_indx_usb.config make flash FLASH_DEVICE=04d8:e483
+```
+
+No `make menuconfig` — the board config already selects the SAME51, USB communication and the INDX
+heater feature.
+
+### 3.3b Flash — mainline Klipper
+
+Mainline has no INDX support; the `indx_klipper` module adds both the host extras and the MCU
+firmware. It builds **out of tree**: `install.sh` symlinks your Klipper checkout into
+`out/klipper`, and the build patches a copy rather than your Klipper working tree.
+
+```bash
+cd ~
+git clone https://github.com/BondtechAB/indx_klipper.git
+cd indx_klipper
+./install.sh /home/pi/klipper          # path to YOUR klipper checkout
+make                                   # builds the firmware
+make flash FLASH_DEVICE=04d8:e483      # flashes the board in the bootloader
+```
+
+`install.sh` does two things, both reversible: it symlinks `host/` to
+`~/klipper/klippy/extras/indx` (and adds that path to `.git/info/exclude` so Klipper's own git stays
+clean), and it symlinks `out/klipper` back to your Klipper directory.
+
+### 3.4 Finish up
+
+1. Power off, **remove the CAN RESET jumper**, power on.
+2. Confirm the board enumerates as a serial device:
+
+   ```bash
+   ls /dev/serial/by-id/
+   ```
+
+   You want something like `usb-Bondtech_INDX_<serial>-if00`. **Copy that whole path** — it goes
+   into `printer.cfg` in the next step.
+
+**Re-flashing later** (after a Klipper/Kalico update, or new INDX firmware) does not need the jumper:
+point `FLASH_DEVICE` at the serial path and Klipper asks the running board to reboot into its
+bootloader.
+
+```bash
+cd ~/indx_klipper && make && \
+  make flash FLASH_DEVICE=/dev/serial/by-id/usb-Bondtech_INDX_<serial>-if00
+```
+
+On mainline, re-run `make` and `make flash` after any significant Klipper update, so the firmware on
+the board and the host module stay in step.
+
+---
+
+## Step 4 — Host module and macro files
+
+**Kalico:** nothing to install. Skip to the macros.
+
+**Mainline Klipper:** `./install.sh` in step 3.3b already linked the host module. Restart Klipper so
+it picks it up:
+
+```bash
+sudo systemctl restart klipper
+```
+
+Optionally let Moonraker keep the module updated — add to `moonraker.conf`:
+
+```ini
+[update_manager indx_klipper]
+type: git_repo
+path: ~/indx_klipper
+origin: https://github.com/BondtechAB/indx_klipper.git
+install_script: install.sh
+managed_services: klipper
+```
+
+**The macros (both firmwares).** The tool-change, calibration and homing macros live in the INDX
+repo, not in the plugin:
+
+```bash
+cd ~
+git clone https://github.com/BondtechAB/INDX.git indx-repo
+mkdir -p ~/printer_data/config/indx
+cp ~/indx-repo/macros/*.cfg ~/printer_data/config/indx/
+ls ~/printer_data/config/indx/
+```
+
+You should have four files:
+
+| File | Role |
+|---|---|
+| `indx.cfg` | Your settings: tool positions, clearances, seat-check thresholds. **The only one you edit.** |
+| `indx-tc-macros.cfg` | Tool change logic (`CHANGE_TOOL`, `PARK_TOOL`, `M104`/`M109` guards). Leave alone. |
+| `indx-cal.cfg` | Calibration macros (`CAL_*`, `CALIBRATE_DOCK_X`, …). Leave alone. |
+| `homing.cfg` | The `[homing_override]`. See step 7 — sensorless machines need a two-line edit. |
+
+---
+
+## Step 5 — Take the old toolhead out of `printer.cfg`
+
+Klipper will not start while the config references hardware that is gone, so do this in the same
+sitting. Comment sections out rather than deleting if you prefer a way back.
+
+**Remove** (these all lived on the old toolhead board):
+
+| Section | Note |
+|---|---|
+| `[mcu EBBCan]` / `[mcu toolhead]` — the one with `canbus_uuid` | See the CAN table above: remove the **toolhead** MCU only. |
+| `[extruder]` | Replaced wholesale in step 6. Copy your `pressure_advance` somewhere — it is per filament, set it in the slicer or in the new `[extruder]`. |
+| `[tmc2209 extruder]` / `[tmc2240 extruder]` | Replaced by the INDX `[tmc2240 extruder]`. |
+| `[heater_fan hotend_fan]` | The Smart Head's heatsink fan is internal and runs on its own. Continuous running at power-on is normal. |
+| `[fan]` | Replaced in step 6. |
+| `[probe]` / Voron Tap sections | The load cell is the probe now. |
+| `[adxl345]` / `[lis2dw]` on the old board | Replaced by the built-in LIS2DW. |
+| `[neopixel sb_leds]` (Stealthburner) | Replaced by `[neopixel indx]`. |
+| `[filament_switch_sensor]` on the toolhead | INDX exposes its own `[gcode_button endstop]`. |
+| `[temperature_sensor]` for the old toolhead MCU | Gone with the board. |
+| `[safe_z_home]`, if you have it | **Must go.** It and INDX's `[homing_override]` both register `G28`, and Klipper refuses to start with both. |
+
+**Keep, but check:**
+
+* `[stepper_z] endstop_pin: probe:z_virtual_endstop` — still correct. The load cell registers itself
+  as the printer's probe, so the virtual endstop now means the nozzle touching the bed.
+* `[quad_gantry_level]` — points stay as they are **if you came from Voron Tap** (probe offset 0,0,
+  same as the load cell). If you came from an inductive or Klicky probe, remove the probe X/Y offset
+  you had baked into the points.
+* `[resonance_tester]` — change `accel_chip:` to `lis2dw` (step 6).
+* `PRINT_START` / `PRINT_END` / `PAUSE` / `RESUME` — step 9.
+* Sensorless homing: your `[tmc2209 stepper_x]` / `stepper_y` `driver_SGTHRS` (or `driver_SGT`)
+  values stay for now, but **the head mass has changed, so they will need re-tuning** (step 8).
+
+---
+
+## Step 6 — The INDX config blocks
+
+Add to `printer.cfg`. Paste your own serial path into `[mcu indxmcu]`.
+
+```ini
+#####################################################################
+#   Bondtech INDX Smart Head
+#####################################################################
+
+[mcu indxmcu]
+serial: /dev/serial/by-id/usb-Bondtech_INDX_<your-serial-here>-if00
+
+[indx]
+mcu: indxmcu
+# Induction heater control parameters - leave these alone
+pid_kp: 1.0
+pid_ti: 0.0
+pid_td: 0.0
+pid_b: 1.0
+
+[extruder]
+sensor_type: indx            # IR sensor in the head, provided by the INDX module
+min_temp: 0
+max_temp: 300
+smooth_time: 0.3             # induction heats fast; the 1 s default lags badly
+heater_pin: indx:heater
+control: watermark           # on/off, correct for induction - do NOT change to pid
+nozzle_diameter: 0.4         # match your passive tool
+filament_diameter: 1.75
+step_pin: indxmcu:motor_step
+dir_pin: indxmcu:motor_dir   # add ! if filament feeds backwards
+enable_pin: !indxmcu:motor_enable
+microsteps: 32
+rotation_distance: 5.7       # pre-calibrated for the DX extruder - do NOT change
+
+[tmc2240 extruder]
+cs_pin: indxmcu:motor_cs
+spi_software_sclk_pin: indxmcu:motor_sclk
+spi_software_mosi_pin: indxmcu:motor_mosi
+spi_software_miso_pin: indxmcu:motor_miso
+rref: 24000
+run_current: 0.6
+
+[fan]
+pin: indxmcu:part_cooling
+tachometer_pin: indxmcu:part_cooling_tacho
+
+[neopixel indx]
+pin: indxmcu:led
+chain_count: 16
+
+[gcode_button endstop]
+pin: ^indxmcu:endstop
+press_gcode: {action_respond_info("press")}
+release_gcode: {action_respond_info("release")}
+
+[lis2dw]
+i2c_mcu: indxmcu
+i2c_bus: sercom3
+
+[angle indx]
+sensor_type: as5047d
+stepper: extruder
+cs_pin: indxmcu:encoder_cs
+spi_bus: sercom1
+
+[load_cell_probe]
+sensor_type: ads131m02
+cs_pin: indxmcu:loadcell_cs
+spi_bus: sercom1
+data_ready_pin: indxmcu:loadcell_drdy
+channels: 0
+sample_rate: 500
+z_offset: -0.15              # per machine - tune it, don't copy it
+force_safety_limit: 3200
+trigger_force: 150
+speed: 2
+retry_speed: 1.0
+lift_speed: 15
+pullback_distance: 0.35      # KALICO ONLY - delete on mainline Klipper
+pullback_speed: 0.3          # KALICO ONLY - delete on mainline Klipper
+samples: 3
+samples_result: median
+sample_retract_dist: 0.35
+samples_tolerance: 0.05
+samples_tolerance_retries: 3
+
+#####################################################################
+#   Required by the INDX macros
+#####################################################################
+
+[save_variables]
+filename: ~/printer_data/config/indx_vars.cfg
+
+[respond]
+
+[force_move]
+enable_force_move: True
+
+#####################################################################
+
+[include indx/indx.cfg]
+[include indx/indx-tc-macros.cfg]
+[include indx/indx-cal.cfg]
+[include indx/homing.cfg]
+```
+
+Notes on that block:
+
+* **Check for duplicates first.** `[respond]`, `[save_variables]` and `[force_move]` may already be
+  in your config (Mainsail's `mainsail.cfg` ships `[respond]`, for instance). Klipper refuses to
+  start with a section defined twice — if one is already there, set the value in the existing
+  section instead of adding a second.
+* **`[force_move] enable_force_move: True` is not in Bondtech's list but `homing.cfg` needs it.**
+  `SET_KINEMATIC_POSITION` — used by the safe Z hop and by the provisional Z home before the probe —
+  is only registered when `enable_force_move` is true. Without it `G28` dies with
+  `Unknown command: SET_KINEMATIC_POSITION`.
+* **`[save_variables]` is not optional.** The active tool, latch state, per-tool offsets and the
+  tool-change counter live there. Without it every INDX macro errors at runtime, not at startup, so
+  the cause is hard to spot.
+* **Mainline Klipper:** delete the two `pullback_*` lines — mainline's `[load_cell_probe]` is a
+  different implementation and rejects them (also `disable_pullback_move` and
+  `drift_safety_limit`). It also clamps `force_safety_limit` to a minimum of 100.
+* `counts_per_gram` and `reference_tare_counts` are deliberately absent — calibration writes them
+  into the `SAVE_CONFIG` block for you. Don't set them by hand.
+* `[resonance_tester]`: set `accel_chip: lis2dw`, not `adxl345`.
+* Running a Beacon or Cartographer as well? Add `register_as_probe: false` (and for Beacon,
+  `prefixed_probe_commands: true`) to that section, or Klipper will refuse two probes.
+
+**Do not restart Klipper yet if the docks are already mounted and loaded** — finish step 7 first,
+because `clearance_y` has to be right before anything homes.
+
+---
+
+## Step 7 — Front-dock values in `indx.cfg`
+
+Edit `~/printer_data/config/indx/indx.cfg`. Everything else in that file can stay at its default for
+now.
+
+```ini
+variable_tool_count: 4           # however many docks you fitted
+
+variable_dock_dir: -1            # docks at the FRONT = min Y. This is the default and it is
+                                 # what this repo's brackets are built for.
+
+variable_clearance_y: 0.0        # PLACEHOLDER - fix after measuring dock_y (see below)
+
+variable_docks_calibrated: False # leave False until every dock is measured
+
+# Placeholders until you measure them in step 9. Keep them out of reach for now.
+variable_t0_x:       0.0
+variable_t0_dock_y: -26
+...
+```
+
+Three front-dock points that will bite you otherwise:
+
+**1. `clearance_y` = the highest `tN_dock_y` + 26 mm, at least.** A tool on the head needs 25 mm of
+clearance past the most protruding dock, plus 1 mm margin. INDX refuses to home or change tools if
+this is wrong and tells you which dock is the problem. Recheck it every time you re-measure a dock.
+With front docks the clearance is on the +Y (bed) side.
+
+**2. Your `dock_y` values will be negative, so `[stepper_y] position_min` must let the head get
+there.** Klipper defaults Y `position_min` to 0; the docks are in front of that.
+
+```ini
+[stepper_y]
+position_min: -35               # a few mm beyond your deepest dock_y
+```
+
+Set it a few millimetres past the deepest `dock_y` you measure — not more than that, so a runaway
+move still stops before the brackets. Y `position_max` is unchanged.
+
+**3. Your printable band shrinks at the front.** The nozzle can never go in front of `clearance_y`
+while printing. Set the slicer's bed shape to the band from `clearance_y` to your Y max, and see
+[the README](../README.md#bed-position-and-lost-y-travel) for shifting the bed back about 50 mm so
+that band lands on the plate.
+
+Also worth setting while you are in the file:
+
+```ini
+variable_probe_x: -1            # -1 = auto (bed centre). Set explicitly if your bed centre is
+variable_probe_y: -1            # not where G28 Z should touch down.
+variable_probe_z_clearance: 10.0
+variable_z_hop: 1.0
+```
+
+---
+
+## Step 8 — Homing, with sensorless XY
+
+INDX's `homing.cfg` replaces `G28` entirely. Its order exists because a stock `G28` homes X first
+and sweeps the head straight through every dock:
+
+1. Lift to `probe_z_clearance` (fakes a Z home if Z is unknown, then un-homes it so the later probe
+   is real).
+2. Home Y.
+3. Move to `clearance_y` **if the head is on the dock side of it**, then home X.
+4. Make T0 the tool on the head — park whatever else is there, fetch T0 — because per-tool Z offsets
+   are stored relative to T0.
+5. Move to the probe XY, `G28 Z` on the load cell, lift back to `probe_z_clearance`.
+
+**Klipper allows exactly one `[homing_override]`.** A Voron 2.4 with sensorless XY has one already.
+Rather than rewriting Bondtech's (which calls into a dozen inner macros), make the smallest possible
+edit: swap the two bare home commands for your own wrappers. `homing.cfg`'s own header asks for
+exactly this — *"Sensorless XY: wrap G28 Y / G28 X with your TMC current change."*
+
+Delete your old `[homing_override]` at the same time, or Klipper will not start.
+
+In `~/printer_data/config/indx/homing.cfg`, inside `[homing_override]`, change:
+
+```ini
+    {% if home_y %}
+        G28 Y                      # <- becomes _SENSORLESS_HOME_Y
+    {% endif %}
+...
+        G28 X                      # <- becomes _SENSORLESS_HOME_X
+```
+
+Those are the only two bare `G28 X` / `G28 Y` lines in the file (the `G28 Z` further down must stay),
+so you can do it over SSH:
+
+```bash
+cd ~/printer_data/config/indx
+cp homing.cfg homing.cfg.bondtech
+sed -i 's/^\(\s*\)G28 Y$/\1_SENSORLESS_HOME_Y/; s/^\(\s*\)G28 X$/\1_SENSORLESS_HOME_X/' homing.cfg
+grep -n '_SENSORLESS_HOME\|G28 [XYZ]' homing.cfg
+```
+
+You should see `_SENSORLESS_HOME_Y`, `_SENSORLESS_HOME_X` and one remaining `G28 Z`.
+
+Then add to `printer.cfg` (numbers from your old `[homing_override]`):
+
+```ini
+[gcode_macro _SENSORLESS_HOME_Y]
+gcode:
+    {% set RUN  = printer.configfile.settings['tmc2209 stepper_y'].run_current|float %}
+    {% set HOME = RUN * 0.6 %}          # your existing homing current fraction
+    SET_TMC_CURRENT STEPPER=stepper_y CURRENT={HOME}
+    G4 P2000                            # let the motors stop ringing or StallGuard pre-triggers
+    G28 Y
+    G4 P500
+    SET_TMC_CURRENT STEPPER=stepper_y CURRENT={RUN}
+    G4 P500
+
+[gcode_macro _SENSORLESS_HOME_X]
+gcode:
+    {% set RUN  = printer.configfile.settings['tmc2209 stepper_x'].run_current|float %}
+    {% set HOME = RUN * 0.6 %}
+    SET_TMC_CURRENT STEPPER=stepper_x CURRENT={HOME}
+    G4 P2000
+    G28 X
+    G4 P500
+    SET_TMC_CURRENT STEPPER=stepper_x CURRENT={RUN}
+    G4 P500
+```
+
+Use `tmc2240`/`tmc5160` in those lookups if that is what your A/B drivers are. Keep a copy of your
+edited `homing.cfg` — re-apply the two lines if you ever re-copy the file from Bondtech's repo.
+
+> **Re-tune StallGuard.** The Smart Head is a different mass from a Stealthburner, so your old
+> `driver_SGTHRS` is probably wrong: expect either missed homes or the axis stopping early. Re-tune
+> it in step 9 **before** anything drives near the docks.
+
+Finally, `home_check_seat` in `indx.cfg` decides whether the load cell has to confirm a tool is
+seated before `G28 Z`. It is `False` by default, and leaving it there is reasonable: the cell is a
+good contact detector but a poor scale, and a drifted tare will refuse homings that were fine.
+`INDX STATUS` shows the live reading on its `SEAT FORCE` line either way.
+
+---
+
+## Step 9 — Bring-up tests, in order
+
+Do these in order. Each one assumes the ones before it passed. **Take the tools out of the docks for
+everything up to the dock calibration** — then a bad move costs you nothing.
+
+### 9.1 Klipper starts and `indxmcu` connects
+
+```bash
+sudo systemctl restart klipper
+```
+
+In Mainsail/Fluidd, `indxmcu` should show as connected. If it times out, see *`indxmcu` not
+connecting* below. Then:
+
+```gcode
+INDX STATUS
+```
+
+### 9.2 Extruder direction
+
+No filament, head not near anything:
+
+```gcode
+M302 P1          ; Kalico: allow cold extrusion. On mainline, heat first instead.
+G91
+G1 E10 F300
+G90
+M302 P0
+```
+
+The gear should turn in the feed direction. If not, add `!` to `dir_pin` in `[extruder]` and restart.
+
+### 9.3 Part cooling fan
+
+```gcode
+M106 S255
+M107
+```
+
+### 9.4 Accelerometer
+
+```gcode
+ACCELEROMETER_QUERY
+```
+
+You should get a stream of X/Y/Z values. An error means `[lis2dw]`'s `i2c_mcu`/`i2c_bus` is wrong.
+
+### 9.5 Sensorless homing — X and Y only, docks empty
+
+This is the step where the new head mass shows up. **Empty docks, hand on the e-stop.**
+
+```gcode
+G28 Y
+G28 X
+```
+
+Both should stop crisply at the endstop without slamming or stopping short. If not, re-tune
+`driver_SGTHRS` (higher = more sensitive on TMC2209) the way you did when you built the printer, one
+axis at a time. Repeat each home five times before you trust it.
+
+### 9.6 Load cell calibration
+
+The load cell is the Z probe, so this must happen **before any `G28 Z`**. It homes X and Y itself.
+
+With **no tool on the head**:
+
+```gcode
+CALIBRATE_LOAD_CELL
+```
+
+Now seat a passive tool on the head **by hand**, with **no filament in its gears**, and:
+
+```gcode
+CALIBRATE_LOAD_CELL_APPLY GRAMS=1600
+SAVE_CONFIG
+```
+
+That writes `counts_per_gram` and `reference_tare_counts` and restarts. The macro unlocks the latch
+afterwards so you can lift the tool back off.
+
+### 9.7 First Z home
+
+Put T0 on the head **by hand**, then claim it so INDX knows what is up there:
+
+```gcode
+MANUAL_TOOL_SEAT TOOL=0
+G28
+```
+
+Until `docks_calibrated: True`, `G28` will not go fetch T0 from a dock — which is exactly what you
+want while the dock coordinates are still placeholders. The nozzle should touch the bed gently at
+the probe point and lift to `probe_z_clearance`.
+
+Check the result and tune `z_offset` in `[load_cell_probe]` the usual way (paper under the nozzle,
+or a first-layer test later). Too little and the first layer sits high; too much and the nozzle digs.
+
+### 9.8 Quad gantry level and mesh
+
+```gcode
+QUAD_GANTRY_LEVEL
+```
+
+Every probe is now a nozzle touch, so QGL is slower and the nozzle must be **cold and clean** —
+softened filament on the tip reads high and marks the plate. Same for `BED_MESH_CALIBRATE`.
+
+The INDX nozzle sits roughly 5 mm further forward on the carriage than a Stealthburner, so check that
+your QGL points and mesh limits are still inside the new travel.
+
+### 9.9 Heater thermal model
+
+The induction coil is driven on/off; separately the board fits a **thermal model** used purely as a
+safety net (runaway, a tool pulled mid-heat). It has to be calibrated once per tool type and cooling
+setup. A tool must be on the head — by hand via `MANUAL_TOOL_SEAT TOOL=0` is fine at this stage.
+
+```gcode
+INDX_CALIBRATE          ; with part cooling OFF
+INDX_FAN_CALIBRATE
+SAVE_CONFIG
+```
+
+**CPAP or other high-flow cooling:** use `min_power:` in `[fan]`, never `off_below:` — the fit is
+most sensitive at low fan speeds, and `off_below` zeroes exactly the range that matters. Then
+calibrate with the hose and duct in their final configuration, nozzle about 0.2 mm above a clean
+plate:
+
+```gcode
+INDX_FAN_CALIBRATE BREAKS=50 MIN_SPEED=0.01 HOLD_TIME=20
+```
+
+Watch the fan through the sweep: it must visibly change speed at every step.
+
+> Never raise `max_model_error` to stop shutdowns. A passive tool has no thermistor, so model
+> divergence is the main thing between a misbehaving coil and a fire. A print that dies a minute
+> after part cooling kicks in means the fan calibration is wrong — fix that.
+
+---
+
+## Step 10 — Dock calibration and the first tool change
+
+> **The crash-prone part.** Smallest jog increments (0.1 mm), hand on the e-stop, and never jog in Y
+> toward a dock until X is right. Re-home after any bump — lost steps make the displayed position a
+> lie.
+
+Print Bondtech's `INDX_Dock_calibration_tool.stl` first and use it to set the dock heights on the bar
+(that is what the ±5 mm slots in this repo's sockets are for) before you touch coordinates.
+
+**`dock_y` (seated depth), per tool.** Put the tool on the head by hand, `MANUAL_TOOL_SEAT TOOL=n`,
+then jog in Y in small steps until the tool is fully seated in its dock:
+
+```gcode
+CAL_SET_DOCK_Y
+```
+
+Paste the reported number into `variable_t{n}_dock_y`. With front docks it will be negative.
+
+**`dock_x` (tool centre), per tool.** The automatic route needs no prior home:
+
+```gcode
+M84                          ; motors off, then slide the head to the T0 dock by hand
+CALIBRATE_DOCK_X TOOL=0
+```
+
+Paste into `variable_t{n}_x`, repeat per tool (`M84`, slide, measure), then `RESTART`.
+Already homed? `READ_DOCK_POSITION TOOL=n` reports the current X instead.
+
+**Now set the clearances and arm it:**
+
+```ini
+variable_clearance_y: <highest dock_y + 26 or more>
+variable_docks_calibrated: True
+```
+
+`RESTART`, then `G28` — the head should now fetch T0 from its dock by itself.
+
+**First tool change**, slowly:
+
+```gcode
+G28
+T0
+PARK_TOOL
+```
+
+Watch the latch close, the nozzle start heating, and the tool deposit cleanly. If a pickup or a
+deposit fails, **do not retry at speed** — go back and recheck that dock's coordinates. INDX checks
+every pickup and park with the load cell and will tell you in the console what it read
+(`T1 seated: load cell -1650 g against the empty head`).
+
+---
+
+## Step 11 — Offsets, `PRINT_START`, slicer
+
+**Z offsets, all tools, automatic** — nozzles clean, **no filament loaded in any tool**:
+
+```gcode
+CAL_Z
+CAL_CHECK_OFFSETS
+```
+
+T0's result sets the global Z reference; the others are stored relative to it. `CAL_Z NOZZLE_TEMP=150
+SOAK=10` measures hot if you prefer. XY offsets between tools are a separate job — print-and-adjust,
+Nudge, or a nozzle camera; see Bondtech's *Tool Offsets*.
+
+**`PRINT_START` — the one change everybody has to make.** There is no hotend to heat until a tool is
+on the head:
+
+* Move every `M104`/`M109` to **after** the first `T0`/`CHANGE_TOOL`.
+* Bed heat, QGL, mesh and purge all stay where they are — only nozzle heating moves.
+* INDX's own `M104`/`M109` refuse to heat an empty head and ignore commands aimed at a parked tool,
+  so slicer output is safe. If *you* define `M104`/`M109` anywhere, only the last definition loaded
+  wins — merge those rules into yours.
+
+**Filament, per tool.** The safety model needs to know what is loaded:
+
+```gcode
+LOAD_FILAMENT TOOL=0 TYPE=ABS
+SET_TOOL_FILAMENT TOOL=1 DENSITY=1.21 HEAT_CAPACITY=1.80
+```
+
+Values are remembered per tool and restored on every pickup.
+
+**Slicer.** Four extruders/tools mapping to `T0`–`T3`, temperature per filament as usual, and the bed
+shape set to the printable band from step 7. Bundle the four PTFE tubes — loose tubes knock parked
+tools out of their docks.
+
+---
+
+## Troubleshooting
+
+### `indxmcu` not connecting
+
+In order of likelihood:
+
+1. **Firmware not flashed, or the flash failed.** Redo step 3.
+2. **Wrong `serial:` path.** `ls /dev/serial/by-id/` and paste it exactly.
+3. **Mode switch** — one or both boards still on CAN. Both must be USB for Klipper.
+4. **Link Cable** not fully seated at one end.
+5. Charge-only or poor USB cable, or a total USB run over 2 m.
+
+Dead firmware, board unreachable: power off, fit the CAN RESET jumper, power on (the bootloader takes
+over), reflash, power off, remove jumper.
+
+### Nothing in `/dev/serial/by-id/` at all (Raspberry Pi 3)
+
+A known Pi 3 USB enumeration bug. Add `dtoverlay=dwc2` on its own line at the end of
+`/boot/firmware/config.txt`, verify with `grep dtoverlay=dwc2 /boot/firmware/config.txt`, reboot.
+
+### `Unknown command: SET_KINEMATIC_POSITION` during `G28`
+
+Add `[force_move]` with `enable_force_move: True` (step 6).
+
+### Klipper won't start: `G28 already registered` / two probes registered
+
+You have `[safe_z_home]` as well as INDX's `[homing_override]` — remove `[safe_z_home]`. For probes,
+a Beacon/Cartographer needs `register_as_probe: false`.
+
+### The head slams into a dock on `G28`
+
+`homing.cfg` is not included, or its `[homing_override]` is being shadowed by another one. Y must
+home before X, and X must home at `clearance_y`.
+
+### `Cannot extrude — minimum extrude temperature`
+
+Heat the nozzle, or on Kalico `M302 P1` to allow cold extrusion (`M302 P0` after).
+
+### INDX thinks the wrong tool is loaded
+
+`MANUAL_TOOL_SEAT TOOL=n` (it really is on the head), `MANUAL_TOOL_REMOVE` (take it off and dock it),
+or `MANUAL_TOOLHEAD_RESET`. After a half-seated pickup INDX refuses `G28 Z`, `CHANGE_TOOL` and
+`PARK_TOOL` until you confirm by hand — that is deliberate.
+
+### A print dies shortly after part cooling starts
+
+The thermal model is diverging because the fan calibration is wrong. Redo `INDX_FAN_CALIBRATE` with
+the duct in its final state and `min_power` instead of `off_below`. Do not raise `max_model_error`.
+
+### Status LED is flashing a code
+
+Slow blinks then fast blinks = a startup error (see Bondtech's table; e.g. 2+1 = heater at max power
+too long, 5+3 = IR self-test failed). Reflash if it persists.
+
+---
+
+## Command reference
+
+| Command | What it does |
+|---|---|
+| `INDX STATUS` | Live state: active tool, latch, seat force |
+| `CALIBRATE_LOAD_CELL` / `CALIBRATE_LOAD_CELL_APPLY GRAMS=1600` | Load cell tare and calibration |
+| `INDX_CALIBRATE` / `INDX_FAN_CALIBRATE` | Thermal model and fan model (then `SAVE_CONFIG`) |
+| `MANUAL_TOOL_SEAT TOOL=n` / `MANUAL_TOOL_REMOVE` / `MANUAL_TOOLHEAD_RESET` | Tell INDX what is on the head |
+| `CAL_SET_DOCK_Y` | Reports `dock_y` from the current Y |
+| `CALIBRATE_DOCK_X TOOL=n` / `READ_DOCK_POSITION TOOL=n` | Reports `dock_x` |
+| `T0`…`T3` / `CHANGE_TOOL TOOL=n` / `PARK_TOOL` | Tool changes |
+| `CAL_Z` / `CAL_CHECK_OFFSETS` / `RESET_TOOL_OFFSETS` | Z offsets per tool |
+| `LOAD_FILAMENT TOOL=n TYPE=…` / `SET_TOOL_FILAMENT TOOL=n …` | Filament properties per tool |
+| `MODE_SPORT` | Faster tool changes (drops back to normal after a failed seat check) |
+
+---
+
+## Sources
+
+* Bondtech INDX wiki — <https://github.com/BondtechAB/INDX> (read 2026-12-29)
+* `indx_klipper` host module and MCU build — <https://github.com/BondtechAB/indx_klipper>
+* `indx.cfg` / `homing.cfg` — `macros/` in the INDX repo
+* Kalico — <https://github.com/KalicoCrew/kalico>
+
+Front-dock geometry and the bracket design: [README](../README.md), [docs/geometry.md](geometry.md).

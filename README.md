@@ -126,18 +126,26 @@ Clearances measured in CAD (350, defaults): bracket to Z belt clamp 1.0 mm, to f
 2.0 mm, to belts 2.0 mm, to the XY joints at the docking position 3.2 mm, to the side panels 4 mm. Docks to the top
 front frame extrusion at Z max: about 30 mm.
 
-## Klipper
+## Firmware and Klipper
 
-Follow Bondtech's Klipper guide (Kalico recommended, or mainline Klipper with `indx_klipper`). Specific to front
-docks:
+**[docs/klipper-setup.md](docs/klipper-setup.md) is the full walkthrough**: flashing the INDX toolhead board over
+SSH, stripping the old CAN toolhead out of `printer.cfg`, the INDX config blocks, merging INDX's homing override
+with Voron sensorless homing, and a bring-up test order that keeps the head away from the docks until the
+coordinates are proven.
+
+> Coming from a CAN toolhead? On Klipper and Kalico the Smart Head runs over **USB** — both mode switches go to
+> USB, and the CAN position is for RepRapFirmware. Your printer's own CAN bus is a separate thing; the guide says
+> what to keep and what to remove.
+
+Specific to front docks:
 
 * `dock_dir: -1` (docks are at the front, toward Y min).
 * `clearance_y` = highest `tN_dock_y` + 26 mm.
 * Use a single `[homing_override]`: home Y first, then X at `clearance_y`, pick T0, then home Z with T0 (the INDX
   load cell replaces Voron Tap / the Z endstop). Keep your sensorless-homing current changes inside it.
-* Set `position_min` for Y so the head can reach the docks, and the slicer's bed shape to the printable band.
-
-See `docs/klipper-notes.md`.
+* Set `[stepper_y] position_min` to a few mm beyond your deepest `dock_y` (it is negative with front docks, and
+  Klipper defaults it to 0, so the head cannot otherwise reach them), and the slicer's bed shape to the printable
+  band.
 
 ## Files
 
@@ -147,7 +155,9 @@ See `docs/klipper-notes.md`.
 | `scripts/render_docs_images.py` | Fusion 360 script that re-renders the images in `docs/img` |
 | `stl/` | Printable parts |
 | `cad/indx_front_dock_brackets.step` | Brackets, sockets, reference bar and docks, in the Voron CAD frame |
-| `docs/` | Geometry notes, Klipper notes, renders |
+| `docs/klipper-setup.md` | Flashing the INDX board, Klipper config, bring-up and testing |
+| `docs/geometry.md` | Where every dimension comes from, and the shape parameters |
+| `docs/img/` | Renders |
 
 ### Regenerating the parts
 
