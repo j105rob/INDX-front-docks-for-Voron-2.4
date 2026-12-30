@@ -274,6 +274,88 @@ cd ~/indx_klipper && make && \
 On mainline, re-run `make` and `make flash` after any significant Klipper update, so the firmware on
 the board and the host module stay in step.
 
+### 3.3c Two things that stop the mainline build dead
+
+Both of these were hit on a real Pi (Raspberry Pi OS bullseye, Klipper v0.14.0-20) on 2026-12-30,
+and neither produces a hint about what is actually wrong. Check them **before** conversion day —
+the build needs no hardware attached, so you can prove it while the old toolhead is still printing.
+
+**1. The patch no longer applies to Klipper v0.14.**
+
+`indx_klipper`'s MCU patch is dated 2026-07-09. Klipper commit `8aa2ed308`
+*("buildcommands: embed the minimal config in identify data", 2026-09-08, first released in
+**v0.14.0**)* rewrote the exact rule the patch's third Makefile hunk edits, so on any current
+mainline checkout:
+
+```
+checking file Makefile
+Hunk #3 FAILED at 88.
+1 out of 3 hunks FAILED
+```
+
+The other eight files apply cleanly. The patch's intent for that hunk is only to let `.c++` sources
+contribute to `compile_time_request`, so merge it by hand: in
+`indx_klipper/mcu/patches/klipper-indx.patch`, hunk 3 should produce this rule, which keeps v0.14's
+two new `savedefconfig` / `-k $(OUT)defconfig` lines:
+
+```make
+ctrs-y = \
+    $(filter %.o.ctr,$(patsubst %.c, $(OUT)src/%.o.ctr,$(src-y))) \
+    $(filter %.o.ctr,$(patsubst %.c++, $(OUT)src/%.o.ctr,$(src-y)))
+
+$(OUT)compile_time_request.o: $(ctrs-y) ./scripts/buildcommands.py
+	@echo "  Building $@"
+	$(Q)cat $(ctrs-y) | tr -s '\0' '\n' > $(OUT)compile_time_request.txt
+	$(Q)$(PYTHON) lib/kconfiglib/savedefconfig.py --kconfig src/Kconfig --out $(OUT)defconfig
+	$(Q)$(PYTHON) ./scripts/buildcommands.py -d $(OUT)klipper.dict -k $(OUT)defconfig -t "$(CC);$(AS);$(LD);$(OBJCOPY);$(OBJDUMP);$(STRIP)" $(OUT)compile_time_request.txt $(OUT)compile_time_request.c
+	$(Q)$(CC) $(CFLAGS) -c $(OUT)compile_time_request.c -o $@
+```
+
+Nothing in your own Klipper tree is touched either way: the patch is applied to a temporary copy and
+the result lands in `indx_klipper/out/klipper-indx/`.
+
+**2. Your `arm-none-eabi-gcc` is probably too old.**
+
+The INDX firmware sources are C++ (`.c++`), built with `-std=c++20`, and
+`src/indx/status_led_driver.c++` includes `<numbers>` — a C++20 header that needs **GCC 10 or
+newer**. Debian/Raspberry Pi OS **bullseye only ships `gcc-arm-none-eabi` 8-2019-q3**, and there is
+no backport. The two failure modes:
+
+```
+arm-none-eabi-gcc: error: unrecognized command line option '-std=c++20'
+fatal error: numbers: No such file or directory
+```
+
+Bookworm's 12.2 is new enough, so an OS upgrade fixes it — but you do not need one, and you
+certainly do not want one on conversion day. Install a modern toolchain in your home directory
+instead; no `sudo`, nothing system-wide, and your existing main-board firmware keeps building with
+the system compiler because you only pass the new one to this build:
+
+```bash
+# 32-bit ARM userland (Raspberry Pi OS armhf - check with: dpkg --print-architecture)
+cd ~ && mkdir -p opt && cd opt
+curl -sSLO https://github.com/xpack-dev-tools/arm-none-eabi-gcc-xpack/releases/download/v14.2.1-1.1/xpack-arm-none-eabi-gcc-14.2.1-1.1-linux-arm.tar.gz
+tar xzf xpack-arm-none-eabi-gcc-14.2.1-1.1-linux-arm.tar.gz
+rm xpack-arm-none-eabi-gcc-14.2.1-1.1-linux-arm.tar.gz
+
+cd ~/indx_klipper
+make CROSS_PREFIX=$HOME/opt/xpack-arm-none-eabi-gcc-14.2.1-1.1/bin/arm-none-eabi-
+make flash CROSS_PREFIX=$HOME/opt/xpack-arm-none-eabi-gcc-14.2.1-1.1/bin/arm-none-eabi- \
+     FLASH_DEVICE=04d8:e483
+```
+
+v14.2.1-1.1 is the newest xPack release that still ships a 32-bit ARM host build; later ones are
+`linux-arm64` and `linux-x64` only. A 64-bit *kernel* does not help here — what matters is the
+userland, and a `aarch64` binary will not run on an armhf one. On a 64-bit userland take
+`linux-arm64`, and on an x86 host `linux-x64`.
+
+> If you switch toolchains after a failed build, delete `out/` first. Mixing GCC 8 and GCC 14 object
+> files fails at link time with `bytecode stream ... generated with GCC compiler older than 10.0`,
+> which reads like a toolchain bug and is just a stale object.
+
+A good build ends with `Creating bin file out/klipper.bin` and about **61 KB** of binary
+(`text 61112  data 260  bss 2304` for v14.2.1 against Klipper v0.14.0-20).
+
 ---
 
 ## Step 4 — Host module and macro files
@@ -426,22 +508,35 @@ sensor_type: ads131m02
 cs_pin: indxmcu:loadcell_cs
 spi_bus: sercom1
 data_ready_pin: indxmcu:loadcell_drdy
-channels: 0
+adc_channel: 0               # KALICO calls this 'channels' - see the warning below
 sample_rate: 500
 z_offset: -0.15              # per machine - tune it, don't copy it
 force_safety_limit: 3200
 trigger_force: 150
 speed: 2
-retry_speed: 1.0
 lift_speed: 15
-pullback_distance: 0.35      # KALICO ONLY - delete on mainline Klipper
-pullback_speed: 0.3          # KALICO ONLY - delete on mainline Klipper
+#retry_speed: 1.0            # KALICO ONLY - delete on mainline Klipper
+#pullback_distance: 0.35     # KALICO ONLY - delete on mainline Klipper
+#pullback_speed: 0.3         # KALICO ONLY - delete on mainline Klipper
 samples: 3
 samples_result: median
 sample_retract_dist: 0.35
 samples_tolerance: 0.05
 samples_tolerance_retries: 3
+```
 
+> **Four Kalico-only options, not two.** Bondtech's wiki prints this block with
+> `channels`, `retry_speed`, `pullback_distance` and `pullback_speed`, and says the two `pullback`
+> lines are the only ones mainline Klipper rejects. They are not. Checked against mainline
+> v0.14.0-20: `ads131m0x.py` reads **`adc_channel`**, not `channels`, and **`retry_speed` does not
+> exist anywhere in mainline Klipper**. An option a section does not read is a hard startup error
+> (`Option 'retry_speed' is not valid in section 'load_cell_probe'`), not a warning — so copying
+> Bondtech's block verbatim onto mainline leaves the printer refusing to start, twice in a row.
+>
+> Mainline has had its own `load_cell.py`, `load_cell_probe.py` and `ads131m0x.py` since v0.14, so
+> on mainline only `sensor_type: indx` and the `[indx]` section itself come from `indx_klipper`.
+
+```ini
 #####################################################################
 #   Required by the INDX macros
 #####################################################################
