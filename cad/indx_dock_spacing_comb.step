@@ -10,7 +10,7 @@ FILE_DESCRIPTION(
 
 FILE_NAME(
 /* name */ 'indx_dock_spacing_comb.step',
-/* time_stamp */ '2026-12-30T12:50:18-05:00',
+/* time_stamp */ '2026-12-30T17:39:16-05:00',
 /* author */ (''),
 /* organization */ (''),
 /* preprocessor_version */ 'ST-DEVELOPER v20.2',
@@ -8277,7 +8277,7 @@ SOLID_ANGLE_UNIT()
 #7879=PRODUCT_DEFINITION_SHAPE('',$,#7882);
 #7880=SHAPE_REPRESENTATION('',(#4699),#7872);
 #7881=PRODUCT_DEFINITION_CONTEXT('part definition',#7886,'design');
-#7882=PRODUCT_DEFINITION('2026-12-30-12-50-17-956','Dock spacing comb',
+#7882=PRODUCT_DEFINITION('2026-12-30-17-39-16-102','Dock spacing comb',
 #7883,#7881);
 #7883=PRODUCT_DEFINITION_FORMATION('',$,#7888);
 #7884=PRODUCT_RELATED_PRODUCT_CATEGORY('Dock spacing comb',
@@ -8287,7 +8287,7 @@ SOLID_ANGLE_UNIT()
 #7886=APPLICATION_CONTEXT(
 'Core Data for Automotive Mechanical Design Process');
 #7887=PRODUCT_CONTEXT('part definition',#7886,'mechanical');
-#7888=PRODUCT('2026-12-30-12-50-17-956','Dock spacing comb',$,(#7887));
+#7888=PRODUCT('2026-12-30-17-39-16-102','Dock spacing comb',$,(#7887));
 #7889=PRESENTATION_STYLE_ASSIGNMENT((#7890));
 #7890=SURFACE_STYLE_USAGE(.BOTH.,#7891);
 #7891=SURFACE_SIDE_STYLE('',(#7892));

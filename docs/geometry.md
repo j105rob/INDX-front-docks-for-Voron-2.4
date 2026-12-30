@@ -46,6 +46,34 @@ The default in this repo is **50 mm**, for a head with the Radial Part Cooling: 
 `scripts/indx_dock_spacing_comb.py` holds the floors and asserts against them, and builds the comb that sets the
 pitch during assembly.
 
+## Bar length and the socket extension
+
+The span between the sockets is not a choice. The arm has to clear the front idler (`idler_inner` -82, plus 2 mm),
+the arm is 6 mm thick and the socket flange 5, so the bar's end face lands at x -69 and the span is
+2 × (127 − (−69)) = **392**. Anything shorter has to be made up in printed material.
+
+That material goes in the socket rather than the bracket, for three reasons.
+
+* **Clearance.** Reaching inboard with the *bracket* means bridging from the Y extrusion at the plate's y
+  (-29..-7), and at the docking position the XY joint front sits at y -4.0 — a 3 mm gap, held across the whole
+  width instead of over the 6 mm of arm that needs it today. Reaching inboard with the *socket* stays on the bar's
+  own line, where there is nothing at all: sampling the gantry on a 2 mm grid over x -69..-23, y -65.5..-41.5,
+  z 72..96.5 put zero points inside any body, and the nearest thing is the inner belt run at x -106..-92.
+* **Bending moment.** Bar plus sockets is one beam supported at the two brackets. The moment is zero at a support
+  and greatest at mid-span, so printed material at the ends carries the least load. At 46 mm of extension a 20 N
+  docking push gives about 0.4 MPa in the 23.45 mm square section (W = 2149 mm³) and 0.014 mm of tip deflection —
+  a factor of 50 under the 15 MPa limit used for the arm, and the aluminium takes the mid-span moment.
+* **Nothing already printed is wasted.** The brackets are untouched: rebuilt at `bar_len` 300 they come out with
+  an identical bounding box and a volume within 0.003 % (tessellation noise), so an already-printed bracket still
+  fits.
+
+The limit is `reach <= 60`, i.e. **bar_len >= 272** on a 350. Beyond that the engagement rule (`tube_len >=
+reach/2`, 30 mm of bar inside each socket) and the dock row (`bar_len - 60 >= 180`) stop being comfortable.
+
+Printed flange-down the extension is a solid column with the bar pocket as a blind hole opening upward, so nothing
+overhangs; the layer lines run across the cantilever, which is the weak direction for FDM, and is why the 50×
+stress margin above matters more than it looks.
+
 ## Gantry parts the brackets clear
 
 | Part | Extent (left side) |
@@ -61,7 +89,8 @@ pitch during assembly.
 |---|---|
 | Top plate | y -29..-7 |
 | Bar front | y -61.08 |
-| Bar length | 392 |
+| Bracket-to-bracket span | 392 |
+| Bar length (this build) | 300, so 46 mm of socket extension per side |
 | Arm | x -80..-74 |
 | Printable nozzle min | y 3.8 |
 

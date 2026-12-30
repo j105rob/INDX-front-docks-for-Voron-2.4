@@ -6,7 +6,9 @@ Builds, in the ACTIVE Fusion design, a component "Front dock brackets" holding:
     front idler's Z belt clamp, bridging over both A/B belt runs and dropping an arm inboard of
     the front idler to carry the 1515 crossbar ends in front of the idlers' rear face.
   - Socket L / Socket R   : end sockets that take the 1515 ends and bolt to the arms through
-    vertical slots (dock height adjustment, set with Bondtech's alignment jig).
+    vertical slots (dock height adjustment, set with Bondtech's alignment jig). The bracket-to-
+    bracket span is fixed by the gantry (392 mm on a 350); a shorter bar is taken up by a solid
+    printed extension on the socket, set by `bar_len`. See docs/geometry.md.
   - 1515 bar (reference)  : the crossbar, for clearance checks only (it is bought, not printed).
   - Dock 0..3 (reference) : copies of Bondtech's 1515 dock body at the dock pitch.
 
@@ -52,6 +54,9 @@ P = dict(
     xy_front_off   = 57.08,   # XY-joint front minus bar front face, tool docked
     xy_clear       = 3.0,     # bracket rear end to XY joint at docking (y)
     bar            = 15.0,    # 1515
+    bar_len        = 300.0,   # MEASURED length of your 1515. The sockets grow an extension to
+                              # take up whatever it is short of the bracket-to-bracket span
+                              # (392.0 on a 350 = zero extension). See checks() for the limits.
     bar_zc         = 84.2,    # bar centre height (z), from Bondtech's reference
     plate_t        = 8.0,     # top plate thickness
     plate_y0_gap   = 1.0,     # gap behind the Z belt clamp (y)
@@ -64,8 +69,10 @@ P = dict(
     arm_t          = 6.0,     # arm thickness (x)
     arm_drop       = 2.0,     # arm bottom below the socket flange (z)
     flange_t       = 5.0,     # socket flange thickness (x)
-    tube_len       = 12.0,    # bar engagement (x)
+    tube_len       = 30.0,    # bar engagement (x): how far the bar sits inside the socket
     tube_wall      = 4.0,
+    clamp_inset    = 7.5,     # bar clamp screws, in from each end of the engaged length
+    bar_end_relief = 1.0,     # slack behind the bar's end face, for cut-length tolerance
     bar_fit        = 0.45,    # pocket = bar + this (0.15/side clearance + 0.07/wall bias)
     slot_travel    = 5.0,     # +/- dock height adjustment
     m3_clear       = 3.5,
@@ -100,8 +107,10 @@ def derive(p):
     d['bar_front'] = d['plate_y1'] + p['xy_clear'] - p['xy_front_off']
     d['arm_x0'] = p['idler_inner'] + p['idler_gap']           # arm outboard face
     d['arm_x1'] = d['arm_x0'] + p['arm_t']                    # arm inboard face
-    d['bar_end_x'] = d['arm_x1'] + p['flange_t']              # bar end (left)
-    d['bar_len'] = 2 * (p['gantry_cx'] - d['bar_end_x'])
+    d['flange_x1'] = d['arm_x1'] + p['flange_t']              # flange inboard face
+    d['span'] = 2 * (p['gantry_cx'] - d['flange_x1'])         # bar length that needs no extension
+    d['bar_end_x'] = p['gantry_cx'] - p['bar_len'] / 2        # where the bar's end face lands
+    d['reach'] = d['bar_end_x'] - d['flange_x1']              # printed extension, per side
     d['pocket'] = p['bar'] + p['bar_fit']
     d['tube_h'] = d['pocket'] + 2 * p['tube_wall']
     # the flange wraps the tube exactly: no slab sticking out past it
@@ -130,6 +139,22 @@ def checks(d):
     assert d['tube_wall'] >= 1.6 and d['arm_t'] >= 1.6 and d['flange_t'] >= 1.6, '4-perimeter floor'
     assert d['insert_depth'] < d['arm_t'], 'insert breaks through the arm'
     assert d['arm_y0'] < d['bar_front'], 'arm does not reach the bar'
+    # --- bar length and the socket extension that makes up the difference ---
+    assert d['reach'] >= -0.001, \
+        'bar_len %.1f is longer than the brackets span (%.1f max)' % (d['bar_len'], d['span'])
+    # The extension is a printed cantilever holding the dock height, which is the one dimension
+    # a tool change cannot tolerate drifting. It sits at the END of the beam, where the bending
+    # moment is lowest, but there is still a limit.
+    assert d['reach'] <= 60.0, \
+        'socket extension %.1f mm is too long to stay stiff; use a longer bar' % d['reach']
+    assert d['tube_len'] >= 12.0, 'too little bar inside the socket'
+    assert d['tube_len'] >= d['reach'] / 2.0, \
+        'engagement %.1f too short for a %.1f mm extension' % (d['tube_len'], d['reach'])
+    assert 2 * d['clamp_inset'] + 6.0 <= d['tube_len'], 'clamp screws do not fit the engagement'
+    free = d['bar_len'] - 2 * d['tube_len']
+    assert free >= (d['docks'] - 1) * d['dock_pitch'] + 30.0, \
+        'only %.1f mm of bar is free between the sockets; the dock row needs %.1f' % (
+            free, (d['docks'] - 1) * d['dock_pitch'] + 30.0)
     # --- styling must not eat into anything structural ---
     h, L = d['arm_z1'] - d['arm_z0'], d['flange_y1'] - d['arm_y0']
     assert d['arm_nose_r'] < h and d['arm_sweep_r'] < h, 'arm radii taller than the arm'
@@ -296,9 +321,22 @@ def bracket_left(d):
                         d['insert_d'], (0, 0, -1)))
     return b
 
+def clamp_xs(d):
+    """x of the two bar clamp screws, spread along the engaged length."""
+    return [d['bar_end_x'] + d['clamp_inset'],
+            d['bar_end_x'] + d['tube_len'] - d['clamp_inset']]
+
 def socket_left(d):
-    """Flange + bar tube. Prints flange-face-down, so model +x is print 'up'."""
-    x0 = d['arm_x1']; x1 = x0 + d['flange_t']; x2 = x1 + d['tube_len']
+    """Flange, extension, bar tube. Prints flange-face-down, so model +x is print 'up'.
+
+    With a bar shorter than the bracket-to-bracket span the tube section simply starts at the
+    flange and stays solid until the bar's end face: the pocket is cut from `bar_end_x` instead
+    of from the flange. Printed flange-down that extension is a solid column and the pocket is a
+    blind hole opening upwards, so nothing overhangs either way.
+    """
+    x0 = d['arm_x1']; x1 = d['flange_x1']
+    xb = d['bar_end_x']                      # bar end face (== x1 when the bar needs no extension)
+    x2 = xb + d['tube_len']
     zc, h = d['bar_zc'], d['tube_h']
     by0 = d['bar_front'] - d['tube_wall'] - d['bar_fit'] / 2
     by1 = d['bar_front'] + d['bar'] + d['tube_wall'] + d['bar_fit'] / 2
@@ -315,15 +353,16 @@ def socket_left(d):
         cut(s, halfspace((x2 - ch, side_y if n[1] else bc0, side_z if n[2] else zc),
                          (1.0, float(n[1]), float(n[2]))))
     pk = d['pocket']; bc = d['bar_front'] + d['bar'] / 2
-    cut(s, box(x1, x2 + 1, bc - pk / 2, bc + pk / 2, zc - pk / 2, zc + pk / 2))
+    cut(s, box(xb - d['bar_end_relief'], x2 + 1,
+               bc - pk / 2, bc + pk / 2, zc - pk / 2, zc + pk / 2))
     # vertical slots for the M3 socket screws (into the arm inserts)
     for yy in insert_ys(d):
         cut(s, slot(0, (x0 + d['flange_t'] / 2, yy, zc), d['m3_clear'], d['slot_travel'], d['flange_t'] + 2))
     # M3 through the tube's top wall and front wall into the bar's T-slots. The socket prints
     # flange face down, so print 'up' is +x and the teardrop roofs point that way.
-    xm = (x1 + x2) / 2 + 1.0
-    cut(s, teardrop(2, (xm, bc, zc), (xm, bc, zc + h / 2 + 1), d['m3_clear'], (1, 0, 0)))
-    cut(s, teardrop(1, (xm, by0 - 1, zc), (xm, bc, zc), d['m3_clear'], (1, 0, 0)))
+    for xm in clamp_xs(d):
+        cut(s, teardrop(2, (xm, bc, zc), (xm, bc, zc + h / 2 + 1), d['m3_clear'], (1, 0, 0)))
+        cut(s, teardrop(1, (xm, by0 - 1, zc), (xm, bc, zc), d['m3_clear'], (1, 0, 0)))
     return s
 
 # ---------------------------------------------------------------- finishing (real Fusion features)
@@ -483,8 +522,8 @@ def bracket_rules(d):
     ]
 
 def socket_rules(d):
-    x1 = d['arm_x1'] + d['flange_t']
-    x2 = x1 + d['tube_len']
+    x1 = d['flange_x1']
+    x2 = d['bar_end_x'] + d['tube_len']
     bc = d['bar_front'] + d['bar'] / 2
     pk = d['pocket']
     off = lambda m: max(abs(m[1] - bc), abs(m[2] - d['bar_zc']))
@@ -571,9 +610,8 @@ def label_all(comp, d, cx):
     """L / R on each part, on a face that is a vertical wall in its own print orientation."""
     ay = (d['arm_y0'] + d['flange_y1']) / 2
     az = (d['arm_z0'] + d['arm_z1']) / 2
-    x1 = d['arm_x1'] + d['flange_t']
     sy = (d['bar_front'] + d['bar'] + d['tube_wall'] + d['bar_fit'] / 2) - 6.0
-    sx = x1 + 4.5
+    sx = d['flange_x1'] + 4.5
     sz = d['bar_zc'] + d['tube_h'] / 2
     jobs = [
         # body,        text, origin,                 right,      up,        height
@@ -641,8 +679,8 @@ def run(_context: str):
                 nb = comp.bRepBodies.add(b)
                 nb.name = 'Dock %d (Bondtech, reference)' % i
 
-    for k in ('plate_y0', 'plate_y1', 'bar_front', 'bar_len', 'arm_x0', 'arm_x1', 'arm_z0',
-              'bar_end_x', 'nozzle_min_y'):
+    for k in ('plate_y0', 'plate_y1', 'bar_front', 'bar_len', 'span', 'reach', 'tube_len',
+              'arm_x0', 'arm_x1', 'arm_z0', 'bar_end_x', 'nozzle_min_y'):
         print('%-14s %8.2f' % (k, d[k]))
     import os
     # Repo's scripts/ folder. When Fusion runs this through an exec/console that does not

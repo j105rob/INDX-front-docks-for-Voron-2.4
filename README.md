@@ -31,11 +31,39 @@ which is what the INDX firmware expects.
   front idler's Z belt clamp, and bridges over both belt runs. An arm drops down inboard of the front idler and runs
   forward, so the bar ends land in front of the idlers at the same height as the Y extrusions (no 20 mm step).
 * **Socket (L/R):** takes the bar end, and bolts to the arm through two **vertical slots (±5 mm)** so you can set
-  the dock height with Bondtech's alignment jig.
-* **1515 crossbar:** bought extrusion, cut to length. Bondtech's "INDX Tool Dock 1515" (MakerBeam XL 15×15
+  the dock height with Bondtech's alignment jig. If your bar is shorter than the gantry span, the socket carries a
+  solid extension that makes up the difference — see [Bar length](#bar-length).
+* **1515 crossbar:** bought extrusion. Bondtech's "INDX Tool Dock 1515" (MakerBeam XL 15×15
   profile, standard 1515 fits) clamp onto it at **50 mm centres** — see [Dock spacing](#dock-spacing).
 
 ![The two printed parts](docs/img/parts.png)
+
+## Bar length
+
+The sockets have to sit just inboard of the front idlers, and the gantry's width does the rest, so the span from one
+bracket to the other is fixed: **392 mm on a 350** (342 on a 300, 292 on a 250). That is the bar length that needs no
+extension.
+
+A shorter bar is fine. Set `bar_len` in `scripts/indx_front_dock_brackets.py` to the length you actually have, and the
+socket grows a solid printed extension to bridge the gap — the brackets do not move and do not change. **272 to 392 mm**
+works on a 350; below that the extension gets too long to stay stiff and the script refuses to build it.
+
+The extension lands in the right place structurally. Bar plus sockets is one beam supported at the two brackets, so the
+bending moment is zero at the supports and highest in the middle — the printed material sits at the ends, where the
+load is lowest, and the aluminium carries the middle. At 46 mm of extension (a 300 mm bar) the worst-case docking push
+works out to about 0.4 MPa in the printed section and under 0.02 mm of deflection.
+
+| Your bar | Extension per side | Bar inside each socket | Socket length |
+|---|---|---|---|
+| 392 mm | 0 mm | 30 mm | 35 mm |
+| 340 mm | 26 mm | 30 mm | 61 mm |
+| **300 mm (this build)** | **46 mm** | **30 mm** | **81 mm** |
+| 272 mm | 60 mm (limit) | 30 mm | 95 mm |
+
+The extension occupies the bar's own line, 4 mm proud of it on each side, between the idlers. That space was checked
+against the whole gantry in CAD and nothing is in it — the nearest thing is the inner belt run, 23 mm outboard. The one
+consequence worth knowing: at dock height the sockets now reach to about **X 25 and X 325** on a 350, so if you drive
+the head to the dock row by hand, keep it between those. The docks themselves sit at X 100–250.
 
 Both parts are shaped the way Voron and Bondtech parts are: every outside edge is broken by 0.5 mm, the load path
 from the plate into the arm is one large fillet, the arm's underside sweeps up to the plate instead of stepping, the
@@ -55,14 +83,22 @@ the Y-extrusion centre plane.
 |---|---|---|
 | 1 | Bracket L, Bracket R (printed) | `stl/indx_front_dock_bracket_l.stl`, `_r.stl` |
 | 1 | Socket L, Socket R (printed) | `stl/indx_front_dock_socket_l.stl`, `_r.stl` |
-| 1 | 1515 extrusion, **392 mm** (350 printer) | 300 printer: 342 mm; 250: 292 mm. Measure between your sockets. |
+| 1 | 1515 extrusion, **272–392 mm** | Measure it and set `bar_len`. This build uses 300 mm. See [Bar length](#bar-length). |
 | 4 | Bondtech INDX Tool Dock 1515 | Bondtech part ACC01STS41816 |
 | 4 | M3×16 BHCS + 2020 M3 drop-in T-nut | top plates into the Y-extrusion top slot (2 per side) |
 | 4 | M3×10 SHCS + M3 washer | socket to bracket arm (2 per side, through the slots) |
 | 4 | M3 heat-set insert, Voron standard (M3×5×4) | in the bracket arms |
-| 4 | M3×8 SHCS + 1515 T-nut (M3) | socket clamps the bar (top and front wall, per side) |
+| 8 | M3×10 + M3 square nut (DIN 562, 5.5×5.5×1.8) | socket clamps the bar: 2 on the top face, 2 on the front, per side |
 
-The docks come with their own hardware from Bondtech.
+The docks come with their own hardware from Bondtech: one **M3×10** screw and one **M3 square nut** each, which is
+exactly what the sockets want too, so buy the same thing for them rather than hunting for 1515 T-nuts. Bondtech's Tool
+Dock Activator needs another M3×10 and nut, and there are no spares in the box. Four docks therefore need 13 sets in
+all, of which 4 arrive with the docks: **buy 9 more M3×10 and 9 M3 square nuts.**
+
+> **Square nuts are end-feed.** A 5.5 mm square nut cannot turn inside a 15×15 channel and will not drop in through the
+> slot, so every nut the sockets need has to be slid in from the end of the bar *before* the sockets go on. Once a
+> socket is fitted you cannot add one. These will not work on the 2020 gantry extrusion either — its slot opening is
+> 6.2 mm and the nut falls straight through, so the brackets keep their M3 drop-in T-nuts.
 
 > **Why M3 at the Y extrusion.** M3 drop-in T-nuts go into a 2020 slot from the face, so the brackets can go on
 > without stripping the gantry down. The screw has 9.5 mm of bracket to get through (8 mm plate + the 1.5 mm
@@ -78,7 +114,7 @@ horizontal holes are teardrops.
 | Part | Orientation |
 |---|---|
 | Bracket L/R | top face of the plate down on the bed (the key that goes into the extrusion slot points up) |
-| Socket L/R | flange face (the face that touches the bracket arm) down on the bed |
+| Socket L/R | flange face (the face that touches the bracket arm) down on the bed — **use a brim**: with an extension fitted this is a 81 mm column on a 43 × 23 footprint |
 | Spacing comb (tool) | top face down, teeth pointing up — then nothing overhangs and the faces that set the pitch print as vertical walls |
 
 Each shape is built for its orientation: every overhang is 45 degrees or steeper, the rounded corners lie in
@@ -98,7 +134,9 @@ The STLs are exported in the printer's coordinate frame, so rotate them in the s
 3. Set each bracket on the Y extrusion (key in the slot), slide it forward until it is about 1 mm behind the Z
    belt clamp, and tighten the M3 screws — firm, not hard: M3 in a drop-in T-nut strips long before the joint
    needs it, so roughly 1 N·m. The arm must not touch the front idler or tensioner (2 mm gap by design).
-4. Put two M3 T-nuts in the top and front slots of each end of the 1515, push the sockets on, tighten lightly.
+4. Slide **eight** M3 square nuts into the 1515 before anything else goes on it — four per end, two in the top slot
+   and two in the front slot. They only go in from the ends, and the sockets block them afterwards. Push a socket onto
+   each end until the bar bottoms out inside it, and nip the four M3×10 up lightly.
 5. Bolt the sockets to the arms (M3×10 through the slots) at mid-slot.
 6. Clamp the docks onto the bar at 50 mm centres with the spacing comb (below), centred on the gantry.
 7. Follow Bondtech's dock calibration: with a tool in the head and the alignment jig
@@ -141,7 +179,7 @@ land near X = 100 / 150 / 200 / 250. With CPAP ducts 45 mm is enough; with no pa
 exactly as wide as the air between two docks (pitch − dock width = 50 − 26.9 = **23.1 mm**), and it drops over the
 1515 from above, so it works with the bar already bolted to the printer:
 
-1. Mark the middle of the bar (196 mm from either end on the 392 mm bar).
+1. Mark the middle of the bar (**150 mm** from either end on a 300 mm bar — half whatever `bar_len` you set).
 2. Slide all four docks onto the bar, loose, and drop the comb on between them.
 3. Line the slot in the middle tooth up with your centre mark — look down through it at the bar.
 4. Push each pair of docks up against the teeth and tighten them.
@@ -181,6 +219,9 @@ The CAD checks used the stock Voron 2.4r2 350 assembly. Check these on your prin
 * **Z belt clamp length.** The top plate starts 1 mm behind it (`idler_rear`).
 * **Height range.** ±5 mm of slot travel covers the usual tolerance stack. If your dock height is off by more,
   change `bar_zc`.
+* **Bar length.** Measure the 1515 you actually have and put it in `bar_len`. The socket is built around it, so this
+  is the one parameter you must set before printing — a 1 mm error just costs engagement, but a bar longer than
+  `bar_len` will not fit between the sockets.
 
 Clearances measured in CAD (350, defaults): bracket to Z belt clamp 1.0 mm, to front idler top 1.0 mm, to tensioner
 2.0 mm, to belts 2.0 mm, to the XY joints at the docking position 3.2 mm, to the side panels 4 mm. Docks to the top

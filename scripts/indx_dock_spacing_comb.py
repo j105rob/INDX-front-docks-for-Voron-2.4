@@ -68,7 +68,8 @@ P = dict(
     spine_gap      = 6.0,     # clear air behind the bar's tool-side face, for the docks' clamp
                               # screw heads; the spine starts here
     spine_t        = 5.0,
-    bar_free       = 368.0,   # bar length between the sockets (392 bar - 12 mm in each socket)
+    bar_free       = None,    # bar length between the sockets. None = take it from the bracket
+                              # script, which knows the bar length and the socket engagement.
     # ---- styling ----
     spine_ext      = 8.0,     # spine past the outer teeth, for stiffness and a grip
     sight_w        = 3.0,     # slot through the middle tooth, to see the bar's centre mark
@@ -83,6 +84,8 @@ P = dict(
 
 def derive(p):
     d = dict(p)
+    if d['bar_free'] is None:
+        d['bar_free'] = fdb.D['bar_len'] - 2 * fdb.D['tube_len']
     d['fingers'] = p['docks'] - 1
     d['gap'] = p['pitch'] - p['dock_w']           # tooth width = the air between two docks
     d['notch_w'] = p['bar'] + p['bar_fit']
@@ -94,6 +97,8 @@ def derive(p):
     d['len'] = (d['fingers'] - 1) * p['pitch'] + d['gap'] + 2 * p['spine_ext']
     d['row_span'] = (p['docks'] - 1) * p['pitch'] + p['dock_w']
     d['margin'] = p['pitch'] - FLOOR[p['cooling']]
+    # where to mark the bar: the comb's sight slot lines up with the bar's mid-length
+    d['bar_mid'] = fdb.D['bar_len'] / 2.0
     return d
 
 
@@ -204,6 +209,8 @@ def run(_context: str):
     print('%-22s %8.2f  (%s floor %.2f, margin %.2f per side)'
           % ('tooth width', d['gap'], d['cooling'], FLOOR[d['cooling']], d['margin']))
     print('%-22s %8.2f' % ('row span', d['row_span']))
+    print('%-22s %8.2f' % ('bar free between sockets', d['bar_free']))
+    print('%-22s %8.2f' % ('mark the bar at', d['bar_mid']))
     print('%-22s %8.2f' % ('comb length', d['len']))
     print('dock centres from the bar centre: %s'
           % ', '.join('%+.1f' % ((i - (d['docks'] - 1) / 2.0) * d['pitch']) for i in range(d['docks'])))

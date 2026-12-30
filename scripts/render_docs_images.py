@@ -98,7 +98,8 @@ def run(_context: str):
     only(root, ('INDX Front Dock:1',))
     for name, b in bodies.items():
         b.isLightBulbOn = name in ('Bracket L', 'Socket L')
-    shot(app, os.path.join(out, 'parts.png'), (-95, -41, 83), (-230, -190, 170), 95)
+    # the socket runs from the arm to the bar end, so this frames ~135 mm of part, not ~60
+    shot(app, os.path.join(out, 'parts.png'), (-60, -41, 83), (-195, -190, 170), 150)
 
     # 2. the left front corner, in the gantry
     only(root, ('Gantry:1', 'INDX Front Dock:1'))
