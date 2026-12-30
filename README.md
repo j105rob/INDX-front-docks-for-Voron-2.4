@@ -19,7 +19,7 @@ which is what the INDX firmware expects.
 
    Y extrusion (2020)    front idler / tensioner
    ┌──────────────────┐┌───────┐
-   │  ░░ top plate ░░ ││       │   top plate: 2x M5 into the Y extrusion top slot,
+   │  ░░ top plate ░░ ││       │   top plate: 2x M3 into the Y extrusion top slot,
    │  ░░ (bracket) ░░ ││       │   just behind the Z belt clamp
    └──────────────────┘└───────┘
                           ║ arm (bracket), runs forward inboard of the idler, 2 mm gap
@@ -41,7 +41,7 @@ Both parts are shaped the way Voron and Bondtech parts are: every outside edge i
 from the plate into the arm is one large fillet, the arm's underside sweeps up to the plate instead of stepping, the
 arm's nose is rounded below and tapered at 45 degrees on top, and the socket is a rounded plate wrapped around the
 bar tube with a tapered open end. Each part carries a debossed **L** or **R** so the mirrored pairs cannot be
-swapped. None of that touches the fit: the seat on the Y extrusion, the M5 pattern, the T-slot key, the arm position
+swapped. None of that touches the fit: the seat on the Y extrusion, the M3 pattern, the T-slot key, the arm position
 inboard of the idler, the bar pocket and the screw positions all come from the `interface` parameters at the top of
 the script, and the `styling` ones below them only change shape. See [docs/geometry.md](docs/geometry.md).
 
@@ -57,12 +57,18 @@ the Y-extrusion centre plane.
 | 1 | Socket L, Socket R (printed) | `stl/indx_front_dock_socket_l.stl`, `_r.stl` |
 | 1 | 1515 extrusion, **392 mm** (350 printer) | 300 printer: 342 mm; 250: 292 mm. Measure between your sockets. |
 | 4 | Bondtech INDX Tool Dock 1515 | Bondtech part ACC01STS41816 |
-| 4 | M5×12 BHCS + 2020 drop-in T-nut | top plates into the Y-extrusion top slot (2 per side) |
+| 4 | M3×16 BHCS + 2020 M3 drop-in T-nut | top plates into the Y-extrusion top slot (2 per side) |
 | 4 | M3×10 SHCS + M3 washer | socket to bracket arm (2 per side, through the slots) |
 | 4 | M3 heat-set insert, Voron standard (M3×5×4) | in the bracket arms |
 | 4 | M3×8 SHCS + 1515 T-nut (M3) | socket clamps the bar (top and front wall, per side) |
 
 The docks come with their own hardware from Bondtech.
+
+> **Why M3 at the Y extrusion.** M3 drop-in T-nuts go into a 2020 slot from the face, so the brackets can go on
+> without stripping the gantry down. The screw has 9.5 mm of bracket to get through (8 mm plate + the 1.5 mm
+> T-slot key) before it reaches the nut, so **M3×16** is the size to use — M3×12 only catches about two threads.
+> To offset the smaller fastener the two screws sit 14 mm apart rather than 10.5, which is what carries the
+> bracket's forward overhang, and nothing else about the fit moved.
 
 ## Printing
 
@@ -85,9 +91,11 @@ The STLs are exported in the printer's coordinate frame, so rotate them in the s
 ![The left front corner, bracket on the Y extrusion](docs/img/front_left.png)
 
 1. Heat-set the four M3 inserts into the inboard faces of the bracket arms.
-2. Drop two M5 T-nuts into the top slot of each gantry Y extrusion, behind the Z belt clamp at the front.
+2. Drop two M3 T-nuts into the top slot of each gantry Y extrusion, behind the Z belt clamp at the front. Drop-in
+   nuts go in from the face, so the gantry does not have to come apart.
 3. Set each bracket on the Y extrusion (key in the slot), slide it forward until it is about 1 mm behind the Z
-   belt clamp, and tighten the M5 screws. The arm must not touch the front idler or tensioner (2 mm gap by design).
+   belt clamp, and tighten the M3 screws — firm, not hard: M3 in a drop-in T-nut strips long before the joint
+   needs it, so roughly 1 N·m. The arm must not touch the front idler or tensioner (2 mm gap by design).
 4. Put two M3 T-nuts in the top and front slots of each end of the 1515, push the sockets on, tighten lightly.
 5. Bolt the sockets to the arms (M3×10 through the slots) at mid-slot.
 6. Clamp the docks onto the bar, roughly 42 mm apart and centred on the gantry.

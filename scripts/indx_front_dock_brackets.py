@@ -27,7 +27,7 @@ block (see docs/geometry.md): with a tool seated in the dock,
   nozzle centre           = bar front face + 38.9
   INDX clearance_y rule   = parked tools + 26 mm, so printable nozzle min = bar front + 64.9
 
-Nothing that touches the printer is styled: the plate's seat on the Y extrusion, its 2x M5 and
+Nothing that touches the printer is styled: the plate's seat on the Y extrusion, its 2x M3 and
 the T-slot key, the arm's position inboard of the idler, the bar pocket, the dock height and the
 screw positions are all set by the "interface" parameters and are untouched by the "styling"
 ones. See docs/geometry.md.
@@ -55,11 +55,12 @@ P = dict(
     bar_zc         = 84.2,    # bar centre height (z), from Bondtech's reference
     plate_t        = 8.0,     # top plate thickness
     plate_y0_gap   = 1.0,     # gap behind the Z belt clamp (y)
-    plate_len      = 22.0,    # top plate length along y (two M5 at 10.5 mm)
-    m5_clear       = 5.6,     # M5 clearance (5.5 + print bias)
-    m5_pitch       = 10.5,    # 9.5 mm BHCS heads, 1 mm apart
+    plate_len      = 22.0,    # top plate length along y (two M3 at plate_pitch)
+    plate_pitch    = 14.0,    # M3 screw pitch along y (5.7 mm BHCS heads, 8.3 mm apart)
     key_w          = 5.6,     # key into the 2020 top slot (opening ~6.2)
-    key_h          = 1.5,
+    key_h          = 1.5,     # set to 0.0 to delete the key (T-nuts with a raised collar)
+    key_relief     = 7.0,     # key notched away over this length at each screw
+    key_stub_min   = 2.0,     # a leftover key shorter than this runs out to the plate end
     arm_t          = 6.0,     # arm thickness (x)
     arm_drop       = 2.0,     # arm bottom below the socket flange (z)
     flange_t       = 5.0,     # socket flange thickness (x)
@@ -123,7 +124,8 @@ def checks(d):
     assert 60.0 < d['arm_z0'] < d['bar_zc'] - d['bar'] / 2, 'arm bottom'
     # inner belt span sits 16-17 mm off the inner face (x -92.5..-91.1 on the left)
     assert d['arm_x0'] - (d['yext_inner'] + 17.0) >= 5.0, 'arm too close to the inner belt run'
-    assert d['plate_len'] >= d['m5_pitch'] + 2 * (9.5 / 2 + 1.0), 'M5 heads do not fit on the plate'
+    assert d['plate_len'] >= d['plate_pitch'] + 2 * (5.7 / 2 + 1.0), 'M3 heads do not fit on the plate'
+    assert d['key_w'] > d['m3_clear'], 'screw hole is wider than the key'
     assert d['tube_wall'] >= 1.6 and d['arm_t'] >= 1.6 and d['flange_t'] >= 1.6, '4-perimeter floor'
     assert d['insert_depth'] < d['arm_t'], 'insert breaks through the arm'
     assert d['arm_y0'] < d['bar_front'], 'arm does not reach the bar'
@@ -274,11 +276,17 @@ def bracket_left(d):
                  (d['arm_nose_r'], d['arm_sweep_r'], 0.0, 0.0))
     arm2 = box(d['arm_x0'], d['arm_x1'], d['flange_y1'], y0, zt, zp)
     b = union(plate, key, arm, arm2)
-    # two M5 through the plate and key, into the top slot
-    for yy in ((y0 + y1) / 2 - d['m5_pitch'] / 2, (y0 + y1) / 2 + d['m5_pitch'] / 2):
-        cut(b, cyl((d['yext_slot_x'], yy, zt - d['key_h'] - 1), (d['yext_slot_x'], yy, zp + 1), d['m5_clear']))
-        # the key is as wide as the M5 hole, so notch it around each screw (no knife-edge slivers)
-        cut(b, box(d['yext_slot_x'] - d['key_w'], d['yext_slot_x'] + d['key_w'], yy - 3.5, yy + 3.5,
+    # two M3 through the plate and key, into a drop-in T-nut in the 2020 top slot
+    for yy in ((y0 + y1) / 2 - d['plate_pitch'] / 2, (y0 + y1) / 2 + d['plate_pitch'] / 2):
+        cut(b, cyl((d['yext_slot_x'], yy, zt - d['key_h'] - 1), (d['yext_slot_x'], yy, zp + 1), d['m3_clear']))
+        # Notch the key around each screw: it keeps thin slivers of key off the hole, and it
+        # gives room to any drop-in T-nut whose body stands proud of the slot lips.
+        n0, n1 = yy - d['key_relief'] / 2, yy + d['key_relief'] / 2
+        if n0 - y0 < d['key_stub_min']:      # no slivers at the plate ends either
+            n0 = y0 - 1
+        if y1 - n1 < d['key_stub_min']:
+            n1 = y1 + 1
+        cut(b, box(d['yext_slot_x'] - d['key_w'], d['yext_slot_x'] + d['key_w'], n0, n1,
                    zt - d['key_h'] - 1, zt))
     # two heat-set inserts in the arm's inboard face for the socket screws (teardrop, prints
     # top-face-down so print 'up' is -z)
