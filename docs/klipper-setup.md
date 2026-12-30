@@ -17,7 +17,8 @@ the part you will not find there.
 > The exception is **step 1.2 and [appendix A](#appendix-a--updating-klipper-and-reflashing-the-boards-you-already-have)**.
 > That update-and-reflash procedure was run end to end on a working Voron 2.4 (BTT Octopus V1 main
 > board plus a BTT EBB CAN toolboard, Klipper v0.13.0-154 → v0.14.0-20) on 2026-12-29, and is
-> written up as it actually behaved rather than as it ought to.
+> written up as it actually behaved rather than as it ought to. That machine then homed all three
+> axes and quad-gantry-levelled normally on the reflashed firmware.
 
 ---
 
@@ -991,7 +992,9 @@ hardware but turn no motors:
 | `DUMP_TMC STEPPER=stepper_x` | a register dump | main board TMC UART |
 
 If all three answer, both boards are alive and talking. Homing and QGL can wait until you are
-standing in front of the machine.
+standing in front of the machine — on the test machine a three-axis home and a quad gantry level
+both ran normally straight afterwards, with no re-tuning of sensorless homing needed for the
+unchanged toolhead.
 
 ---
 
