@@ -137,6 +137,13 @@ coordinates are proven.
 > USB, and the CAN position is for RepRapFirmware. Your printer's own CAN bus is a separate thing; the guide says
 > what to keep and what to remove.
 
+> **Do this first, on a different day.** On mainline, `indx_klipper` patches the Klipper source tree, so an old
+> checkout will likely fail to apply it. Update Klipper, reflash your existing main board and toolboard to match,
+> and print something ordinary to prove the machine still works — all while the old toolhead is still fitted.
+> Doing it on conversion day leaves you unable to tell an update problem from a hardware one, with no working
+> printer to fall back on. Step 1.2 and appendix A of the guide cover it, including how to tell whether your board
+> has Katapult or a DFU bootloader, and why `0x08008000` matters.
+
 The config files themselves are in **[config/](config/)**: `indx-toolhead.cfg` replaces your CAN toolboard include,
 `indx-macros.cfg` replaces `PRINT_START`/`PRINT_END`.
 

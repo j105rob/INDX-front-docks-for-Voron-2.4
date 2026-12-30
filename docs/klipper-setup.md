@@ -10,9 +10,14 @@ fix this page. Front-dock specifics (`dock_dir`, `clearance_y`, `position_min`, 
 the part you will not find there.
 
 > **Status:** the bracket geometry in this repo is designed and clearance-checked in CAD but has not
-> been printed or run. The Klipper steps below follow Bondtech's documentation and the
+> been printed or run. The INDX-specific Klipper steps below follow Bondtech's documentation and the
 > `indx_klipper` sources (read 2026-12-29); they have not been executed end to end on a machine.
 > Treat every move near the docks as untested and keep a hand on the emergency stop.
+>
+> The exception is **step 1.2 and [appendix A](#appendix-a--updating-klipper-and-reflashing-the-boards-you-already-have)**.
+> That update-and-reflash procedure was run end to end on a working Voron 2.4 (BTT Octopus V1 main
+> board plus a BTT EBB CAN toolboard, Klipper v0.13.0-154 → v0.14.0-20) on 2026-12-29, and is
+> written up as it actually behaved rather than as it ought to.
 
 ---
 
@@ -74,7 +79,9 @@ Everything below assumes the stock paths `~/klipper`, `~/klippy-env` and
 
 ---
 
-## Step 1 — Back up, and write down what you have
+## Step 1 — Back up, and update Klipper first
+
+### 1.1 Back up
 
 ```bash
 ssh pi@<printer-ip>
@@ -82,13 +89,72 @@ cd ~/printer_data/config
 cp printer.cfg printer.cfg.pre-indx
 grep -n '^\[' printer.cfg > ~/pre-indx-sections.txt
 ls /dev/serial/by-id/ > ~/pre-indx-serials.txt
+
+# the whole config, in one file
+tar -czf ~/config-pre-indx.tar.gz -C ~/printer_data config
 ```
+
+Then `scp` that tarball onto your desktop. A backup that only exists on the Pi is not a backup.
 
 Keep `printer.cfg.pre-indx`. You will want to copy sensorless-homing currents, QGL points, stepper
 limits and macros out of it, and you want a way back if the conversion stalls halfway.
 
 Also note your firmware: `cd ~/klipper && git log -1 --oneline && git remote -v`. If the remote is
 `KalicoCrew/kalico`, you are on Kalico.
+
+### 1.2 Update Klipper *before* you build anything for INDX
+
+On mainline, `indx_klipper` is not a plugin you drop in. It **patches the Klipper source tree**
+(`mcu/patches/klipper-indx.patch`) and symlinks a host module into `klippy/extras/`. That patch is
+written against a reasonably current mainline tree, so against a year-old checkout it is likely to
+fail on patch context, and the host module expects that era's internals.
+
+> **Update Klipper — and reflash the boards you already have to match — before you build any INDX
+> firmware.**
+
+Do it as **its own job, on its own day**, while the old toolhead is still fitted and printing. Do it
+on conversion day instead and you will not be able to tell an update problem from a new-hardware
+problem, and you will have no working printer to fall back to. Afterwards, print something ordinary
+to prove the machine still works, *then* start on the hardware.
+
+Where are you now?
+
+```bash
+# the host, as Klipper itself reports it
+curl -s http://localhost:7125/printer/info \
+  | grep -o '"software_version":"[^"]*"'
+
+# and what is really on the boards (add each extra MCU by name)
+curl -s "http://localhost:7125/printer/objects/query?mcu&mcu%20EBBCan" \
+  | grep -o '"mcu_version":"[^"]*"'
+```
+
+Compare those two, not `git describe` — see
+[the version-mismatch note](#host-and-mcu-report-different-klipper-versions) for the one difference
+that looks alarming and is not.
+
+Update from Mainsail's **Machine → Update** panel, or over SSH:
+
+```bash
+curl -X POST http://localhost:7125/machine/update/klipper
+curl -X POST http://localhost:7125/machine/update/moonraker
+curl -X POST "http://localhost:7125/machine/update/client?name=mainsail"
+```
+
+The printer must be idle — Moonraker refuses to update mid-print. Each call blocks for minutes while
+it pulls and reinstalls, and it restarts the service it just updated, so the Moonraker one in
+particular may look like it hung or dropped. Leave it alone and check afterwards with
+`curl -s http://localhost:7125/machine/update/status`. Symlinked extras in `klippy/extras/`
+(`led_effect`, `shaketune`) survive the pull untouched.
+
+A host update leaves your MCUs on their old firmware. Klipper may well carry on regardless — on the
+test machine a v0.14 host ran a ready printer against v0.13 boards without complaint — but do not
+leave it that way, and do not begin INDX work until the host and **every** MCU report the same
+version. [Appendix A](#appendix-a--updating-klipper-and-reflashing-the-boards-you-already-have) is
+the reflash procedure, including how to find out which bootloader your board actually has.
+
+On Kalico there is no patch to apply, so this version race mostly disappears. You still want your
+MCUs on the same version as your host.
 
 ---
 
@@ -807,6 +873,128 @@ tools out of their docks.
 
 ---
 
+## Appendix A — Updating Klipper and reflashing the boards you already have
+
+This appendix is about your **existing** main board and CAN toolboard, not the INDX PCB. It was run
+end to end on a BTT Octopus V1 (STM32F446, USB) and a BTT EBB CAN toolboard, taking both from
+Klipper v0.13.0-154 to v0.14.0-20.
+
+### You probably do not need `sudo`
+
+Moonraker will stop and start the services for you, which is all you need in order to free the
+serial port:
+
+```bash
+curl -X POST "http://localhost:7125/machine/services/stop?service=klipper"
+curl -X POST "http://localhost:7125/machine/services/start?service=klipper"
+```
+
+`dfu-util` and Katapult's `flashtool.py` normally run unprivileged, because the udev rules that come
+with Klipper and Katapult are already installed. On the test machine a full host update plus two MCU
+reflashes needed `sudo` exactly zero times.
+
+### Find out which bootloader your board has — do not assume
+
+Ask the board. With Klipper stopped:
+
+```bash
+python3 ~/katapult/scripts/flashtool.py -d /dev/serial/by-id/usb-Klipper_<yours>-if00 -r
+```
+
+That asks the running firmware to jump to its bootloader, and tells you what turned up:
+
+* **`Katapult Connected`** → flash with `flashtool.py`.
+* **`Detected new USB Device: 0483:df11 … Device is not Katapult`** → the board went to the STM32
+  ROM DFU bootloader instead. Flash with `dfu-util`.
+
+Shell history is not evidence. On the test machine `~/.bash_history` held a
+`usb-katapult_stm32f446xx_…` path, but its chip id belonged to a *different* board; the one actually
+fitted had no Katapult at all.
+
+### Keep one build config per board
+
+Klipper's `.config` holds one board at a time, so keep a file per board and stop overwriting them:
+
+```bash
+mkdir -p ~/firmware-configs
+cd ~/klipper
+make KCONFIG_CONFIG=$HOME/firmware-configs/mainboard.config menuconfig
+make KCONFIG_CONFIG=$HOME/firmware-configs/mainboard.config OUT=out-main/ -j4
+```
+
+> Pass `KCONFIG_CONFIG` as a **make variable**, exactly as above. Klipper's Makefile assigns it
+> internally, so supplying it as an environment variable (`KCONFIG_CONFIG=… make`) is silently
+> ignored — and you will quietly build the wrong board.
+
+Build output goes outside `out/`, which is the only build directory Klipper's `.gitignore` covers.
+Delete `out-main/` afterwards, or Moonraker will later refuse to update Klipper because the repo
+looks dirty.
+
+### Rehearse the flash before you need it
+
+Ten minutes well spent: it proves both that the write path works and that your build config matches
+what is on the board.
+
+Do this **before** you update Klipper, while your tree is still at the version the boards are
+running. Build that version, read the board's flash back over DFU, and compare:
+
+```bash
+SZ=$(stat -c %s ~/klipper/out-main/klipper.bin)
+dfu-util -a 0 -s 0x08008000:$SZ -U /tmp/current.bin
+cmp /tmp/current.bin ~/klipper/out-main/klipper.bin && echo "build config is correct"
+```
+
+A byte-for-byte match means your config reproduces the running firmware exactly. Write that same
+binary back and you have exercised the whole path with zero net change — and you keep that binary as
+a rollback image. (Read-back is a DFU trick; Katapult has no upload, so for a CAN toolboard just
+keep the `.bin` you build.)
+
+### Flashing
+
+**DFU (STM32 ROM bootloader):**
+
+```bash
+dfu-util -a 0 -s 0x08008000:leave -D ~/klipper/out-main/klipper.bin
+```
+
+> **Get the address right, and never mass-erase.** `0x08008000` is the application start for a board
+> built with a **32 KiB bootloader** (`CONFIG_STM32_FLASH_START_8000`) — an Octopus, for example.
+> `0x08000000` is where the bootloader itself lives. A `mass-erase`, or a write to `0x08000000`,
+> destroys it, and the board then only comes back over DFU or an SD card. Check first: a valid vector
+> table starts with a RAM address (`0x2000…`) followed by flash addresses (`0x0800…`), so if you see
+> one at *both* addresses there is a bootloader you must preserve.
+>
+> ```bash
+> dfu-util -a 0 -s 0x08000000:32 -U /tmp/bl.bin && xxd -l 32 /tmp/bl.bin
+> ```
+
+**Katapult over CAN (the usual toolboard case):**
+
+```bash
+python3 ~/katapult/scripts/flashtool.py -i can0 -u <canbus_uuid> -f ~/klipper/out-ebb/klipper.bin
+```
+
+It requests the bootloader itself and verifies with a SHA when it finishes.
+
+> `flashtool.py -i can0 -q` lists only nodes **already sitting in Katapult**. A board happily running
+> Klipper shows nothing at all. That is normal, not a fault.
+
+### Check it worked without moving anything
+
+Start Klipper, confirm host and MCUs report the same version, then run three commands that read
+hardware but turn no motors:
+
+| Command | Good answer | What it proves |
+|---|---|---|
+| `QUERY_PROBE` | `probe: open` | probe wiring and pin |
+| `ACCELEROMETER_QUERY` | z ≈ 9800 mm/s² (1 g) | toolboard SPI and accelerometer |
+| `DUMP_TMC STEPPER=stepper_x` | a register dump | main board TMC UART |
+
+If all three answer, both boards are alive and talking. Homing and QGL can wait until you are
+standing in front of the machine.
+
+---
+
 ## Troubleshooting
 
 ### `indxmcu` not connecting
@@ -858,6 +1046,30 @@ or `MANUAL_TOOLHEAD_RESET`. After a half-seated pickup INDX refuses `G28 Z`, `CH
 The thermal model is diverging because the fan calibration is wrong. Redo `INDX_FAN_CALIBRATE` with
 the duct in its final state and `min_power` instead of `off_below`. Do not raise `max_model_error`.
 
+### Host and MCU report different Klipper versions
+
+Expected right after a host update — the boards still hold the old firmware. Reflash them to match
+([appendix A](#appendix-a--updating-klipper-and-reflashing-the-boards-you-already-have)).
+
+One false alarm to know about: a host built from a tree containing untracked files (a symlinked
+extra such as `led_effect` or `shaketune` is enough) reports a `-dirty` suffix that the firmware does
+not carry. Host `v0.14.0-20-g57330fa0a-dirty` against MCU `v0.14.0-20-g57330fa0a` is the same build.
+
+### A component silently stopped receiving updates
+
+If something is wildly out of date, suspect its `[update_manager …]` section before you suspect the
+component. One invalid option makes Moonraker drop the whole section, and it then vanishes from
+Mainsail's update list rather than failing loudly:
+
+```bash
+curl -s http://localhost:7125/server/info | python3 -m json.tool | grep -i -A3 warnings
+```
+
+On the test machine `[update_manager Klippain-ShakeTune]` still pointed `virtualenv:` at a venv that
+had been retired two major versions earlier; Shake&Tune had drifted 107 commits behind, invisibly.
+Moonraker also warns that unparsed options "will result in a startup error" in a future release, so
+these are worth clearing rather than living with.
+
 ### Status LED is flashing a code
 
 Slow blinks then fast blinks = a startup error (see Bondtech's table; e.g. 2+1 = heater at max power
@@ -888,5 +1100,8 @@ too long, 5+3 = IR self-test failed). Reflash if it persists.
 * `indx_klipper` host module and MCU build — <https://github.com/BondtechAB/indx_klipper>
 * `indx.cfg` / `homing.cfg` — `macros/` in the INDX repo
 * Kalico — <https://github.com/KalicoCrew/kalico>
+
+Appendix A was executed on mainline Klipper v0.14.0-20, Moonraker v0.11.0-39, Mainsail v2.20.0,
+Raspberry Pi OS 11 (2026-12-29).
 
 Front-dock geometry and the bracket design: [README](../README.md), [docs/geometry.md](geometry.md).
