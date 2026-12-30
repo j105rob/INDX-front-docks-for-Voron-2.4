@@ -19,6 +19,33 @@ With a tool seated in the reference dock:
 | Nozzle centre | bar front + 38.9 |
 | Printable nozzle min | bar front + 64.9 (INDX `clearance_y` = parked tools + 26) |
 
+## Dock spacing
+
+The dock pitch is set by the toolhead, not by the dock body (26.9 mm wide, so docks could sit 26.9 mm apart and
+touch). A tool change ends with the head standing at one dock, and the tools parked in the neighbouring docks are
+in the same Y and Z band as the head, so the pitch has to clear the widest thing on the head.
+
+Measured in the reference placement, as the distance from the tool axis to the outermost surface:
+
+| Fitted to the head | Reach from the tool axis | Floor (that + the parked tool) |
+|---|---|---|
+| Head body and front covers | 25.00 | 35.00 |
+| CPAP ducts | 31.22 | 40.97 |
+| Radial part cooling, dual 4010 | 37.17 | 46.92 |
+
+The parked tool reaches 10.00 mm from its own axis at the front flange (y 111.3..116.1) and 8.00 mm behind that,
+and the ducts start at y 116.06, so the 10.00 mm figure is the one that counts. The dock bodies themselves never
+come into it: they sit at y 78.3..103.3, entirely in front of the head, which reaches y 111.3 at the docking
+position.
+
+Bondtech's simplified assembly places its two docks (the MakerBeam XL and the standard-1515 variants) exactly
+35.00 mm apart, which is the bare head's floor to the hundredth of a millimetre — that is a packing limit, not a
+recommended spacing.
+
+The default in this repo is **50 mm**, for a head with the Radial Part Cooling: 3.08 mm of air to each neighbour.
+`scripts/indx_dock_spacing_comb.py` holds the floors and asserts against them, and builds the comb that sets the
+pitch during assembly.
+
 ## Gantry parts the brackets clear
 
 | Part | Extent (left side) |

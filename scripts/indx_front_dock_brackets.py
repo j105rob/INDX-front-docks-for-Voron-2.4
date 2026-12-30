@@ -71,7 +71,8 @@ P = dict(
     m3_clear       = 3.5,
     insert_d       = 4.6,     # Voron-standard M3x5x4 heat-set insert hole
     insert_depth   = 5.0,
-    dock_pitch     = 42.0,
+    dock_pitch     = 50.0,    # see indx_dock_spacing_comb.py: 46.92 is the floor with the
+                              # dual-4010 ducts, so 50 leaves about 3 mm to each parked tool
     docks          = 4,
     # ---- styling: shape only, no fit depends on these ----
     plate_r_out    = 6.0,     # plate corners, outboard end (plan view)
@@ -529,8 +530,12 @@ def label(comp, body, text, origin, right, up, h, depth):
     sk.isLightBulbOn = False
     ts = sk.sketchTexts
     ti = ts.createInput2(text, h / 10.0)
-    ti.setAsMultiLine(adsk.core.Point3D.create(-h / 20.0, -h / 20.0, 0),
-                      adsk.core.Point3D.create(h / 20.0, h / 20.0, 0),
+    # The box has to hold the whole string or Fusion wraps it; it is centred on the origin, so
+    # making it generous does not move a single-character label.
+    bw = max(h, 0.75 * h * len(text))
+    bh = 1.6 * h
+    ti.setAsMultiLine(adsk.core.Point3D.create(-bw / 20.0, -bh / 20.0, 0),
+                      adsk.core.Point3D.create(bw / 20.0, bh / 20.0, 0),
                       adsk.core.HorizontalAlignments.CenterHorizontalAlignment,
                       adsk.core.VerticalAlignments.MiddleVerticalAlignment, 0.0)
     txt = ts.add(ti)
@@ -538,18 +543,23 @@ def label(comp, body, text, origin, right, up, h, depth):
     ei = ex.createInput(txt, adsk.fusion.FeatureOperations.NewBodyFeatureOperation)
     ei.setDistanceExtent(False, adsk.core.ValueInput.createByReal(-depth / 10.0))
     made = ex.add(ei)
-    tool = made.bodies.item(0)
+    # Each glyph can come out as its own body, so take all of them, not just the first.
     # sketch x -> right, y -> up, z -> out of the face; 0.1 mm proud so the cut is clean
     m = adsk.core.Matrix3D.create()
     m.setWithCoordinateSystem(Pt(origin[0] + n.x * 0.1, origin[1] + n.y * 0.1, origin[2] + n.z * 0.1),
                               V(*right), V(*up), n)
-    tmp = TB.copy(tool)
-    TB.transform(tmp, m)
-    tool.deleteMe()
-    tool = comp.bRepBodies.add(tmp)
-    tool.name = 'label tool'
+    glyphs = []
+    for i in range(made.bodies.count):
+        tmp = TB.copy(made.bodies.item(i))
+        TB.transform(tmp, m)
+        glyphs.append(tmp)
+    for i in range(made.bodies.count - 1, -1, -1):
+        made.bodies.item(i).deleteMe()
     col = adsk.core.ObjectCollection.create()
-    col.add(tool)
+    for g in glyphs:
+        tool = comp.bRepBodies.add(g)
+        tool.name = 'label tool'
+        col.add(tool)
     cf = comp.features.combineFeatures
     ci = cf.createInput(body, col)
     ci.operation = adsk.fusion.FeatureOperations.CutFeatureOperation

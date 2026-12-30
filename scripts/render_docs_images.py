@@ -21,9 +21,11 @@ def _comp(root, name):
     return None
 
 
-# hidden in every shot: the stock toolhead the INDX head replaces, and Bondtech's reference
-# head, whose two docks sit in the reference position rather than on this bar
-ALWAYS_OFF = ('Toolheads:1', 'X Carriage:1', 'INDX reference (Bondtech, GPL-3.0):1')
+# hidden in every shot: the stock toolhead the INDX head replaces, Bondtech's reference head,
+# whose two docks sit in the reference position rather than on this bar, and the spacing comb,
+# which is a loose tool parked beside the model (its own shot switches it back on)
+ALWAYS_OFF = ('Toolheads:1', 'X Carriage:1', 'INDX reference (Bondtech, GPL-3.0):1',
+              'Dock spacing comb:1')
 
 
 def snapshot(root):
@@ -108,7 +110,14 @@ def run(_context: str):
             s.isLightBulbOn = False
     shot(app, os.path.join(out, 'front_left.png'), (-60, -45, 84), (-230, -230, 190), 150)
 
-    # 3. the whole printer
+    # 3. the dock spacing comb, if it has been built
+    comb = _comp(root, 'Dock spacing comb')
+    if comb:
+        only(root, ('Dock spacing comb:1',))
+        comb.isLightBulbOn = True            # it is in ALWAYS_OFF; this is its own shot
+        shot(app, os.path.join(out, 'spacing_comb.png'), (127, -216, 106), (30, -360, 215), 108)
+
+    # 4. the whole printer
     show_all(root)
     shot(app, os.path.join(out, 'overview.png'), (127, 175, 250), (-400, -800, 700), 600,
          fit=True, zoom=0.85)

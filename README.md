@@ -33,7 +33,7 @@ which is what the INDX firmware expects.
 * **Socket (L/R):** takes the bar end, and bolts to the arm through two **vertical slots (±5 mm)** so you can set
   the dock height with Bondtech's alignment jig.
 * **1515 crossbar:** bought extrusion, cut to length. Bondtech's "INDX Tool Dock 1515" (MakerBeam XL 15×15
-  profile, standard 1515 fits) clamp onto it at 42 mm pitch.
+  profile, standard 1515 fits) clamp onto it at **50 mm centres** — see [Dock spacing](#dock-spacing).
 
 ![The two printed parts](docs/img/parts.png)
 
@@ -79,10 +79,12 @@ horizontal holes are teardrops.
 |---|---|
 | Bracket L/R | top face of the plate down on the bed (the key that goes into the extrusion slot points up) |
 | Socket L/R | flange face (the face that touches the bracket arm) down on the bed |
+| Spacing comb (tool) | top face down, teeth pointing up — then nothing overhangs and the faces that set the pitch print as vertical walls |
 
-Both shapes are built for those orientations: in each one every overhang is 45 degrees or steeper, the rounded
-corners lie in planes that print as vertical walls, and the horizontal holes are teardrops. The L/R mark is on the
-arm's outboard face (bracket) and on the tube's top face (socket), both vertical walls as printed.
+Each shape is built for its orientation: every overhang is 45 degrees or steeper, the rounded corners lie in
+planes that print as vertical walls, and the horizontal holes are teardrops. The L/R mark is on the arm's outboard
+face (bracket) and on the tube's top face (socket), and the comb's pitch is marked on its spine — all vertical
+walls as printed.
 
 The STLs are exported in the printer's coordinate frame, so rotate them in the slicer.
 
@@ -98,10 +100,60 @@ The STLs are exported in the printer's coordinate frame, so rotate them in the s
    needs it, so roughly 1 N·m. The arm must not touch the front idler or tensioner (2 mm gap by design).
 4. Put two M3 T-nuts in the top and front slots of each end of the 1515, push the sockets on, tighten lightly.
 5. Bolt the sockets to the arms (M3×10 through the slots) at mid-slot.
-6. Clamp the docks onto the bar, roughly 42 mm apart and centred on the gantry.
+6. Clamp the docks onto the bar at 50 mm centres with the spacing comb (below), centred on the gantry.
 7. Follow Bondtech's dock calibration: with a tool in the head and the alignment jig
    (`INDX_Dock_calibration_tool.stl` in Bondtech's repo), set the bar height with the socket slots and the dock
    X positions on the bar, then run `CAL_SET_DOCK_Y` and `CALIBRATE_DOCK_X TOOL=n`.
+
+## Dock spacing
+
+The docks go on the bar at **50 mm centres**. That number comes from the toolhead, not from the dock. A tool change
+is an XY move at a safe Y followed by a straight push into one dock, so the case that sets the pitch is the head
+standing at a dock with tools parked either side of it — those parked tools sit in the same Y and Z band as the
+head, and the pitch has to clear whatever is widest on it.
+
+Measured on Bondtech's own CAD (`INDX_simplified_1.19.step`, head placed on the Voron X carriage):
+
+| Fitted to the head | Reaches out from the tool axis | Zero-clearance pitch |
+|---|---|---|
+| Head body and covers, no part cooling | 25.00 mm | **35.00 mm** |
+| CPAP ducts | 31.22 mm | **40.97 mm** |
+| Radial part cooling (dual 4010) | 37.17 mm | **46.92 mm** |
+
+A parked tool is 10.00 mm wide each side of its own centre at the front flange and 8.00 mm behind that, so the
+pitch is simply the two half widths added together. Those are *floors*: metal touching metal, no clearance at all.
+Bondtech's simplified assembly happens to draw its two docks exactly 35.00 mm apart, which is the bare head's
+floor — read that as the tightest packing that can exist, not as a recommendation.
+
+**50 mm** is the default here, with the Radial Part Cooling fitted. It leaves about 3 mm of air to the tool parked
+on each side, and it costs nothing: four docks at 50 mm span 177 mm of a 392 mm bar, and on a 350 the dock centres
+land near X = 100 / 150 / 200 / 250. With CPAP ducts 45 mm is enough; with no part cooling at all, 40 mm.
+
+> **The pitch does not have to be accurate.** INDX measures each dock's real X itself with
+> `CALIBRATE_DOCK_X TOOL=n` and stores it, so the spacing only has to land every dock inside the clearance
+> envelope above. Half a millimetre out is nothing.
+
+### The spacing comb
+
+![The dock spacing comb](docs/img/spacing_comb.png)
+
+`stl/indx_dock_spacing_comb.stl` is a printed gauge that sets the pitch without a tape measure. Its three teeth are
+exactly as wide as the air between two docks (pitch − dock width = 50 − 26.9 = **23.1 mm**), and it drops over the
+1515 from above, so it works with the bar already bolted to the printer:
+
+1. Mark the middle of the bar (196 mm from either end on the 392 mm bar).
+2. Slide all four docks onto the bar, loose, and drop the comb on between them.
+3. Line the slot in the middle tooth up with your centre mark — look down through it at the bar.
+4. Push each pair of docks up against the teeth and tighten them.
+5. Lift the comb off and run Bondtech's dock calibration.
+
+The one number to check against your own parts is the **dock's width along the bar**: Bondtech's CAD says 26.9 mm.
+Measure yours with calipers, and if it differs, set `dock_w` in `scripts/indx_dock_spacing_comb.py` and re-run it —
+the teeth resize and the pitch stays at 50. The same script takes `pitch`, `docks` and `cooling`, and it refuses to
+build a comb whose pitch is below the floor for the part cooling you tell it you have.
+
+The comb is also the gap gauge afterwards: if it still drops in freely between every pair, nothing moved while you
+were tightening.
 
 ## Bed position and lost Y travel
 
@@ -170,9 +222,11 @@ Specific to front docks:
 | Path | What |
 |---|---|
 | `scripts/indx_front_dock_brackets.py` | Fusion 360 script that builds everything. All dimensions are parameters at the top. |
+| `scripts/indx_dock_spacing_comb.py` | Fusion 360 script that builds the dock spacing comb, and the clearance figures behind the pitch |
 | `scripts/render_docs_images.py` | Fusion 360 script that re-renders the images in `docs/img` |
 | `stl/` | Printable parts |
 | `cad/indx_front_dock_brackets.step` | Brackets, sockets, reference bar and docks, in the Voron CAD frame |
+| `cad/indx_dock_spacing_comb.step` | The spacing comb |
 | `config/` | Ready-to-use Klipper config: `indx-toolhead.cfg` (replaces the CAN toolboard include) and `indx-macros.cfg` (`PRINT_START`/`PRINT_END`) |
 | `docs/klipper-setup.md` | Flashing the INDX board, Klipper config, bring-up and testing |
 | `docs/geometry.md` | Where every dimension comes from, and the shape parameters |

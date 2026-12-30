@@ -541,6 +541,12 @@ while printing. Set the slicer's bed shape to the band from `clearance_y` to you
 [the README](../README.md#bed-position-and-lost-y-travel) for shifting the bed back about 50 mm so
 that band lands on the plate.
 
+**4. `tN_x` starts from the dock pitch, not from a measurement.** The docks are 50 mm apart and the row is
+centred on the bed, so on a 350 the starting values are 100, 150, 200, 250 (on a 300: 75, 125, 175, 225). Put those
+in as a first guess, keep them out of reach until step 9, and let `CALIBRATE_DOCK_X TOOL=n` correct each one. The
+pitch itself only has to be inside the head's clearance envelope — see
+[the README](../README.md#dock-spacing) for where 50 mm comes from and the comb that sets it.
+
 Also worth setting while you are in the file:
 
 ```ini
