@@ -9,10 +9,15 @@ This is a companion to Bondtech's own wiki, not a replacement:
 fix this page. Front-dock specifics (`dock_dir`, `clearance_y`, `position_min`, homing order) are
 the part you will not find there.
 
-> **Status:** the bracket geometry in this repo is designed and clearance-checked in CAD but has not
-> been printed or run. The INDX-specific Klipper steps below follow Bondtech's documentation and the
-> `indx_klipper` sources (read 2026-12-29); they have not been executed end to end on a machine.
+> **Status:** the bracket geometry in this repo is designed and clearance-checked in CAD, and the
+> parts have been printed, but no machine has run on them yet. The INDX-specific Klipper steps below
+> follow Bondtech's documentation and the `indx_klipper` sources (read 2026-12-29); they have not
+> been executed end to end on a machine.
 > Treat every move near the docks as untested and keep a hand on the emergency stop.
+>
+> What *has* been checked in CAD, by solid intersection rather than bounding boxes, is that the head
+> clears the brackets, sockets, bar and docks everywhere it can travel —
+> [the numbers are here](geometry.md#what-the-head-can-reach-without-hitting-anything).
 >
 > The exception is **step 1.2 and [appendix A](#appendix-a--updating-klipper-and-reflashing-the-boards-you-already-have)**.
 > That update-and-reflash procedure was run end to end on a working Voron 2.4 (BTT Octopus V1 main
@@ -80,6 +85,75 @@ Everything below assumes the stock paths `~/klipper`, `~/klippy-env` and
 
 ---
 
+## Plan the conversion: three phases, one of them with the printer down
+
+Most of this job does not need the old toolhead removed. If you sort the work by *what state the
+printer is in while you do it*, the time you cannot print shrinks to one sitting — and everything
+risky gets rehearsed while you still have a working machine to fall back on.
+
+| Phase | What happens | Printer | Undo |
+|---|---|---|---|
+| **0 — printer still prints** | Update Klipper and reflash your boards (step 1.2, [appendix A](#appendix-a--updating-klipper-and-reflashing-the-boards-you-already-have)). Clone the repos. Install the toolchain. Build the INDX firmware. **Flash the INDX board and prove it connects** (step 3.5). Print the dock parts. Fit the crossbar, brackets and docks (and the temporary Y limit below). Shift the bed. Write the new config into files you do not include yet. | Prints normally throughout | Minutes — nothing is committed |
+| **1 — printer down** | Old toolhead off, Smart Head on, swap the `[include]` lines, bring-up tests 9.1 → 9.10. Budget **3–4 hours**. | Down | ~2 h to refit the old head ([appendix B](#appendix-b--backing-out)) |
+| **2 — printer prints again, one tool** | Dock calibration, first tool change, per-tool offsets, input shaper, `PRINT_START`. Do it across several evenings. | Prints with one hand-seated tool | n/a |
+
+The phase boundary that matters is **9.10**. Once the load cell homes Z and the heater model is
+calibrated you have a working single-tool printer again — see
+[9.10](#910-stop-here--you-have-a-printer-again). Dock calibration and tool changes are phase 2, not
+phase 1, and nothing forces you to do them the same day.
+
+### Fitting the crossbar early — and the Y limit it costs
+
+The crossbar is the one phase 0 job that puts new metal inside the old toolhead's travel, so it is
+worth being exact. Measured from the CAD, with the gantry as the reference (these move with the
+gantry, so they hold at every Z):
+
+| In front of the nozzle line | What is there | Across which X |
+|---|---|---|
+| 7 mm | the brackets' top plates, 73–98 mm above the nozzle | only the last few mm of X travel at each end |
+| 32 mm | the socket tubes | X below 55 and above 295 |
+| 45 mm | the dock bodies | the dock row |
+| 46–61 mm | the 1515 bar | the full width |
+
+A stock Stealthburner reaches well over 7 mm in front of its nozzle, so **with the brackets fitted,
+Y 0 is no longer safe at the ends of X travel.** Two ways to deal with that:
+
+* **Fit the bar last**, at the start of phase 1. Simplest, costs nothing, but it puts a fiddly
+  mechanical job inside the downtime window.
+* **Fit it early and limit Y.** With the printer off, push the head by hand to each front corner and
+  along the front, and find the Y at which it is comfortably clear of everything above. Then, until
+  the swap:
+
+  ```ini
+  [stepper_y]
+  position_min: 35          # TEMPORARY - the crossbar is fitted and the old head is still on.
+                            # Replace with the negative value from step 7 at the swap.
+  ```
+
+  35 mm is a safe starting point for a Stealthburner and costs you 35 mm of front Y on prints until
+  conversion day — less than the conversion itself will cost. **Verify it by hand before you trust
+  it**; it is your toolhead, and this repo has only ever been checked against the INDX head.
+
+> **Do phase 0 properly and phase 1 holds almost no unknowns.** Every INDX failure that costs a
+> day — a patch that will not apply, a compiler that is too old, a mode switch on CAN, a charge-only
+> USB cable, a dead board — shows up in phase 0, while you can still print. What is genuinely left
+> for phase 1 is mechanical fit and the config swap.
+
+### What can go wrong, and what you do about it
+
+| Risk | Where it bites | Reduce it | Back out |
+|---|---|---|---|
+| INDX board never connects | 9.1, printer already apart | Prove it in **phase 0** (step 3.5) | Refit old head |
+| `indxmcu` powered down mid-print | Any print once `[mcu indxmcu]` is in the config — Klipper shuts down when an MCU drops | Put the INDX board on the same switched supply as the printer, or comment the section out between tests | Comment out `[mcu indxmcu]`, `FIRMWARE_RESTART` |
+| Klipper refuses to start after the config swap | 9.1 | Swap **one `[include]` line**, not a pile of edits (see `config/README.md`) | Put the old line back, restart — 1 minute |
+| Head crashes into a dock | 9.5–9.7, step 10 | Docks **empty** until step 10; `position_min` only a few mm past the deepest dock; hand on the e-stop | Re-home; re-measure that dock |
+| Head clips a bracket or socket | Any Y move below `clearance_y` | Keep `clearance_y` ≥ 4 and never jog Y below it except in a dock column — [the envelope is measured here](geometry.md#what-the-head-can-reach-without-hitting-anything) | Re-home |
+| Sensorless homing wrong for the new mass | 9.5 | Re-tune `driver_SGTHRS` **before** anything drives near the docks; five homes in a row before you trust it | Old values are in `printer.cfg.pre-indx` |
+| Nozzle digs into the plate | 9.7 | Probe over a corner first, `z_offset` conservative, raise it until the first layer is right | `z_offset` is one line |
+| Thermal model wrong → prints die | 9.9 | Calibrate with the duct in its final state, `min_power` not `off_below` | Redo `INDX_FAN_CALIBRATE` |
+| Can't print for days | — | Phase 0; stop at 9.10 and print single-tool | [Appendix B](#appendix-b--backing-out) |
+---
+
 ## Step 1 — Back up, and update Klipper first
 
 ### 1.1 Back up
@@ -99,6 +173,10 @@ Then `scp` that tarball onto your desktop. A backup that only exists on the Pi i
 
 Keep `printer.cfg.pre-indx`. You will want to copy sensorless-homing currents, QGL points, stepper
 limits and macros out of it, and you want a way back if the conversion stalls halfway.
+
+[Appendix B](#appendix-b--backing-out) lists the other things to write down now — the toolboard's
+`canbus_uuid` and your probe `z_offset` in particular, both of which this conversion deletes from
+your config, and neither of which you can recover from the running printer afterwards.
 
 Also note your firmware: `cd ~/klipper && git log -1 --oneline && git remote -v`. If the remote is
 `KalicoCrew/kalico`, you are on Kalico.
@@ -160,6 +238,11 @@ MCUs on the same version as your host.
 ---
 
 ## Step 2 — Wiring and the two mode switches
+
+> **Most of this is a phase 0 job.** The two mode switches and the first flash want the head open
+> and on a bench, not hanging off a gantry — and none of it needs the old toolhead gone. Do steps
+> 2.3, 2.4, step 3 and [step 3.5](#35-prove-the-board-before-the-printer-comes-apart) with the
+> printer still working; come back for 2.2, 2.5 and 2.6 on the day.
 
 ```
 24V PSU ───────────────────────────────┐ 24V + GND (AWG18 leads, horseshoe terminals)
@@ -250,30 +333,6 @@ make flash FLASH_DEVICE=04d8:e483      # flashes the board in the bootloader
 `~/klipper/klippy/extras/indx` (and adds that path to `.git/info/exclude` so Klipper's own git stays
 clean), and it symlinks `out/klipper` back to your Klipper directory.
 
-### 3.4 Finish up
-
-1. Power off, **remove the CAN RESET jumper**, power on.
-2. Confirm the board enumerates as a serial device:
-
-   ```bash
-   ls /dev/serial/by-id/
-   ```
-
-   You want something like `usb-Bondtech_INDX_<serial>-if00`. **Copy that whole path** — it goes
-   into `printer.cfg` in the next step.
-
-**Re-flashing later** (after a Klipper/Kalico update, or new INDX firmware) does not need the jumper:
-point `FLASH_DEVICE` at the serial path and Klipper asks the running board to reboot into its
-bootloader.
-
-```bash
-cd ~/indx_klipper && make && \
-  make flash FLASH_DEVICE=/dev/serial/by-id/usb-Bondtech_INDX_<serial>-if00
-```
-
-On mainline, re-run `make` and `make flash` after any significant Klipper update, so the firmware on
-the board and the host module stay in step.
-
 ### 3.3c Two things that stop the mainline build dead
 
 Both of these were hit on a real Pi (Raspberry Pi OS bullseye, Klipper v0.14.0-20) on 2026-12-30,
@@ -356,6 +415,70 @@ userland, and a `aarch64` binary will not run on an armhf one. On a 64-bit userl
 A good build ends with `Creating bin file out/klipper.bin` and about **61 KB** of binary
 (`text 61112  data 260  bss 2304` for v14.2.1 against Klipper v0.14.0-20).
 
+### 3.4 Finish up
+
+1. Power off, **remove the CAN RESET jumper**, power on.
+2. Confirm the board enumerates as a serial device:
+
+   ```bash
+   ls /dev/serial/by-id/
+   ```
+
+   You want something like `usb-Bondtech_INDX_<serial>-if00`. **Copy that whole path** — it goes
+   into `printer.cfg` in the next step.
+
+**Re-flashing later** (after a Klipper/Kalico update, or new INDX firmware) does not need the jumper:
+point `FLASH_DEVICE` at the serial path and Klipper asks the running board to reboot into its
+bootloader.
+
+```bash
+cd ~/indx_klipper && make && \
+  make flash FLASH_DEVICE=/dev/serial/by-id/usb-Bondtech_INDX_<serial>-if00
+```
+
+On mainline, re-run `make` and `make flash` after any significant Klipper update, so the firmware on
+the board and the host module stay in step.
+
+### 3.5 Prove the board *before* the printer comes apart
+
+Do this while the old toolhead is still fitted and printing. It costs ten minutes and it moves the
+whole "does any of this work?" question out of the phase where you have no printer.
+
+The Smart Head does not need to be mounted. Put it on the bench with the Link Board, give it 24 V
+and the USB cable, and add **one section** to `printer.cfg` — nothing else:
+
+```ini
+[mcu indxmcu]
+serial: /dev/serial/by-id/usb-Bondtech_INDX_<your-serial-here>-if00
+```
+
+Restart Klipper. An MCU with no pins referenced is legal and changes nothing about how the printer
+behaves, so your old toolhead keeps working. Then:
+
+```bash
+curl -s "http://localhost:7125/printer/objects/query?mcu%20indxmcu" \
+  | grep -o '"mcu_version":"[^"]*"'
+```
+
+A version string back means the firmware is good, both mode switches are on USB, the Link Cable is
+seated, the USB cable carries data and the serial path is right. That is five of the six things that
+make `indxmcu` fail to connect on bring-up day, cleared while you can still print.
+
+> **Then take the section out again, or keep the board powered.** Klipper shuts the printer down
+> when any configured MCU stops responding — so once `[mcu indxmcu]` is in your config, switching
+> the INDX board off mid-print kills the print. Either comment the section out until conversion day,
+> or wire the Link Board's 24 V to the same supply that the rest of the printer runs from so the two
+> can never be powered separately.
+
+While you are here, check the two things that are awkward to discover later:
+
+* **Link Cable reach.** Hold the Link Board where you intend to mount it and check the 100 cm cable
+  reaches the head with the gantry at **both front corners** — that is the new worst case, and it is
+  not where your old CAN cable had to reach.
+* **Belt width.** Bondtech's MGN12H adapter is for **6 mm** belts. A stock Voron 2.4 has them; if
+  yours are 9 mm, new belts are a separate job and a much longer one.
+
+---
 ---
 
 ## Step 4 — Host module and macro files
@@ -884,6 +1007,33 @@ Watch the fan through the sweep: it must visibly change speed at every step.
 > divergence is the main thing between a misbehaving coil and a fire. A print that dies a minute
 > after part cooling kicks in means the fan calibration is wrong — fix that.
 
+### 9.10 Stop here — you have a printer again
+
+This is the end of the downtime, and it is worth stopping to notice. With the load cell homing Z and
+QGL and the mesh working and the heater model calibrated, the machine prints — with **one tool,
+seated by hand**. You do not need a single dock coordinate for that.
+
+```gcode
+MANUAL_TOOL_SEAT TOOL=0      ; T0 is physically on the head
+G28
+```
+
+`docks_calibrated: False` makes INDX refuse everything that drives into a dock — tool changes,
+parking, and a `G28` that would have to fetch T0 — and that refusal is what makes this safe. The
+dock coordinates are still placeholders; nothing can drive into them.
+
+Two config details make single-tool printing work end to end:
+
+* **`PRINT_START` must not pick up a tool.** The version in this repo's
+  [`config/indx-macros.cfg`](../config/indx-macros.cfg) already checks `docks_calibrated` and skips
+  the `T{TOOL}` when it is `False`, so the same macro covers both modes. If you wrote your own,
+  guard it the same way.
+* **`PRINT_END` must not park.** Same check, same reason — `PARK_TOOL` is refused before
+  calibration, and an un-guarded one fails at the end of every print.
+
+So: run a normal single-material print, confirm the machine is healthy, and do step 10 onwards when
+you have an evening. **Do not do dock calibration tired, late, or on the same day as the swap** — it
+is the one step with a real crash in it, and there is no longer any schedule pressure to rush it.
 ---
 
 ## Step 10 — Dock calibration and the first tool change
@@ -891,6 +1041,11 @@ Watch the fan through the sweep: it must visibly change speed at every step.
 > **The crash-prone part.** Smallest jog increments (0.1 mm), hand on the e-stop, and never jog in Y
 > toward a dock until X is right. Re-home after any bump — lost steps make the displayed position a
 > lie.
+>
+> One rule that is easy to break by hand and that INDX itself never breaks: **below `clearance_y`,
+> only ever be in a dock column.** The head clears the brackets at `clearance_y` by 4 mm, but at the
+> far ends of X travel it does not clear them below Y 0, and the sockets sit at the bar line all the
+> way across. Jog X first, at or behind `clearance_y`; then jog Y.
 
 Print Bondtech's `INDX_Dock_calibration_tool.stl` first and use it to set the dock heights on the bar
 (that is what the ±5 mm slots in this repo's sockets are for) before you touch coordinates.
@@ -913,6 +1068,13 @@ CALIBRATE_DOCK_X TOOL=0
 
 Paste into `variable_t{n}_x`, repeat per tool (`M84`, slide, measure), then `RESTART`.
 Already homed? `READ_DOCK_POSITION TOOL=n` reports the current X instead.
+
+> **Check every measured `tN_x` before you arm the docks.** With this repo's brackets on a 350, the
+> sockets reach inboard far enough that the safe band for a dock centre is **nozzle X 92 to 258**.
+> The planned row (100/150/200/250) sits 8 mm inside each end. If a dock calibrates outside that
+> band, move the dock on the bar rather than accepting the number — outboard of it the part-cooling
+> ducts pass over a socket with well under a millimetre to spare.
+> [How that was measured](geometry.md#what-the-head-can-reach-without-hitting-anything).
 
 **Now set the clearances and arm it:**
 
@@ -1097,6 +1259,83 @@ standing in front of the machine — on the test machine a three-axis home and a
 both ran normally straight afterwards, with no re-tuning of sensorless homing needed for the
 unchanged toolhead.
 
+## Appendix B — Backing out
+
+The conversion has exactly one hard moment: the old toolhead coming off. Before that, backing out is
+deleting files. After it, backing out is refitting hardware. This appendix is about making that
+second case a two-hour job instead of a weekend.
+
+### Keep these, and keep them together
+
+The single most useful thing you can do is **take the old toolhead off as one assembly and leave it
+assembled.** Do not harvest the hotend for a project, do not pull the CAN board off to test
+something, do not cut the umbilical to length for the new one. A complete old toolhead in a box is a
+working printer that is two hours away. A box of its parts is not.
+
+| Keep | Why | Where it is |
+|---|---|---|
+| The old toolhead, **assembled** — hotend, extruder, CAN board, fans, LEDs, wiring | The whole back-out depends on it | In a box, labelled |
+| The Voron X-carriage and its hardware | Bondtech's MGN12H adapter replaces it; refitting means belts off and re-tensioned | With the toolhead |
+| `printer.cfg.pre-indx` **and** `config-pre-indx.tar.gz` | The config you are coming back to | On the Pi *and* on your desktop |
+| The toolboard's `canbus_uuid` | You cannot re-flash it over CAN without this, and it is about to be deleted from your config | Write it down |
+| Your Tap/probe `z_offset` | It lives in the `#*#` autosave block, which `SAVE_CONFIG` will rewrite during INDX calibration | Write it down |
+| Your `driver_SGTHRS`, QGL points, `input_shaper` values | All get re-tuned for the new mass | They are in the backup, but note them anyway |
+| The toolboard firmware `.bin` | Katapult cannot read firmware back off a board, only write it | `~/firmware-backup/` |
+
+> **`SAVE_CONFIG` rewrites `printer.cfg`.** Load cell and heater calibration each end in one, and
+> each one restarts Klipper and rewrites the file's `#*#` autosave block. Your backup copy is
+> untouched, which is the point — but it is why the backup has to exist before step 9, not after.
+
+### Backing out, by phase
+
+**Phase 0 — nothing is committed.** Everything is additive: cloned repos, a toolchain in `~/opt`, a
+flashed INDX board, printed parts, a crossbar bolted to the gantry. The only config change is the
+single `[mcu indxmcu]` section from [step 3.5](#35-prove-the-board-before-the-printer-comes-apart);
+comment it out and restart. The crossbar itself can stay bolted on — see the Y limit below, which is
+the one thing it costs you.
+
+**Phase 1, config only — one minute.** If Klipper will not start, or the INDX board misbehaves
+before you have taken anything apart, the swap is one `[include]` line:
+
+```bash
+cd ~/printer_data/config
+cp printer.cfg.pre-indx printer.cfg
+curl -X POST "http://localhost:7125/machine/services/restart?service=klipper"
+```
+
+This is exactly why `config/README.md` has you swap **one include line** rather than editing a dozen
+sections in place. Keep the INDX config in its own files and the old toolboard file on disk — do not
+delete `btt-eeb-can.cfg`, just stop including it.
+
+**Phase 1, hardware — about two hours.** In order:
+
+1. `cp printer.cfg.pre-indx printer.cfg` (do this first; Klipper will refuse to start against
+   hardware that is no longer there either way, but you want the file right before you are tired).
+2. Smart Head off the MGN12H adapter, adapter off the rail block.
+3. Voron X-carriage back on. **This is the long part** — the belts clamp to the carriage, so they
+   come off and go back on, and you re-tension them.
+4. Old toolhead on, CAN cable reconnected.
+5. Start Klipper. If the toolboard does not appear, re-flash it over CAN with the `.bin` and the
+   `canbus_uuid` you wrote down ([appendix A](#appendix-a--updating-klipper-and-reflashing-the-boards-you-already-have)).
+6. `G28`, `QUAD_GANTRY_LEVEL`, and a first-layer test — the belt re-tension means your old
+   `input_shaper` numbers are approximate again.
+
+The crossbar, brackets and docks can stay bolted on through all of that, as long as the temporary Y
+limit below is in place. Taking them off is work you would only have to redo.
+
+**Phase 2 — there is nothing to back out.** You have a printing machine; an uncalibrated dock is
+just a dock you have not measured. `docks_calibrated: False` and the hand-seated tool from
+[9.10](#910-stop-here--you-have-a-printer-again) is a legitimate place to sit for as long as you
+like.
+
+### When *not* to back out
+
+If a dock will not calibrate, or one tool will not seat, or the thermal model keeps diverging —
+those are all phase 2 problems on a printer that still prints. Set `docks_calibrated: False`, carry
+on with one tool, and debug the dock at the weekend. Backing out the hardware for a phase 2 problem
+costs you two hours and buys nothing.
+
+---
 ---
 
 ## Troubleshooting

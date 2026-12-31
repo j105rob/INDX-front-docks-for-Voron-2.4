@@ -100,6 +100,39 @@ tensioner 2.00, belt 2.00, side panel 4.0, XY joints translated to the docking p
 Arm strength: a 20 N lateral docking load at the bar end (68 mm lever, 6×30 mm section) gives about 7.6 MPa, under
 the 15 MPa design limit used for printed ABS/ASA. The bar ties both arms together, which shares that load.
 
+## What the head can reach without hitting anything
+
+The clearance table above is the brackets against the **gantry** — parts that never move relative to them. It says
+nothing about the **head**, which does move, and which grew a new neighbour when the sockets extended 46 mm inboard
+to take a 300 mm bar. So the whole travel envelope was re-checked by true solid intersection (temporary BRep copies
+of the head at each position, boolean-intersected with each bracket body — not bounding boxes, which are far too
+coarse here and wrongly report contact at four separate places).
+
+The head used is Bondtech's `INDX_simplified_1.19` with a tool seated and the **dual 4010 ducts** fitted, which are
+wider than the CPAP adapter: 37.2 mm each side of the nozzle axis, against 25 mm for the bare head.
+
+| Where | Result |
+|---|---|
+| Travelling at `clearance_y` (3.82), nozzle X 0 → 350 | **Clear of everything**, every 10 mm |
+| Pushing into each dock (X 100/150/200/250, Y down to -22.18) | **Clear**; closest approach is Bondtech's own dock body at 2.97 mm |
+| Bar, at full dock depth | 8.41 mm |
+| Socket end, at full dock depth | 8.02 mm in X |
+
+**The one contact in the envelope** is the part-cooling duct against a bracket's top plate, and it needs two things
+at once: the nozzle in the last ~4 mm of X travel (X ≤ 0 or ≥ 350) **and** Y below 0. At `clearance_y` the head
+clears by 4.07 mm; first contact is at nozzle Y -0.25. At X 4 — four millimetres in from the end — it is clear at
+any Y the head can reach. So:
+
+* **Keep `clearance_y` at or above 4.** Bondtech's `highest dock_y + 26` gives 3.82 here, which is fine. It is a
+  problem only if a mis-measured `dock_y` drags it below zero.
+* **Never jog Y below `clearance_y` except in a dock column.** INDX's own kinematics never do; a hand jog can.
+
+**Keep the dock row inside nozzle X 92–258.** Outboard of that the ducts start to pass over a socket, and there is
+then only about 0.3 mm of Y between them. The planned row (100/150/200/250, centred on the bed) sits 8 mm inside
+each limit, and because the row spans 150 mm inside a 166 mm safe band, centring it on the bed is what maximises
+that margin — there is 8 mm to give at each end and no more. After `CALIBRATE_DOCK_X`, check every measured
+`tN_x` against those two numbers before setting `docks_calibrated: True`.
+
 ## Shape parameters
 
 The parameters in the script are in two blocks. The `interface` block holds everything that touches the printer or

@@ -250,13 +250,27 @@ coordinates are proven.
 > `arm-none-eabi-gcc` on Raspberry Pi OS bullseye (8-2019-q3) cannot compile it. Both have fixes that touch
 > nothing else on the machine — **[step 3.3c](docs/klipper-setup.md#33c-two-things-that-stop-the-mainline-build-dead)**.
 
+> **Plan it in three phases, and keep the printer printing for two of them.** Almost everything — the Klipper
+> update, the firmware build, flashing the INDX board and proving it connects, printing the parts, and bolting the
+> crossbar and docks to the gantry — happens with the old toolhead still fitted. Only the swap itself and the
+> bring-up tests need the machine down, and that is one sitting of three or four hours. After it you have a
+> working **single-tool** printer, and dock calibration can wait for a free evening. The guide's
+> [phase plan and risk table](docs/klipper-setup.md#plan-the-conversion-three-phases-one-of-them-with-the-printer-down)
+> and its [back-out plan](docs/klipper-setup.md#appendix-b--backing-out) lay out what to keep, and what each
+> failure costs you.
+
 The config files themselves are in **[config/](config/)**: `indx-toolhead.cfg` replaces your CAN toolboard include,
-`indx-macros.cfg` replaces `PRINT_START`/`PRINT_END`.
+`indx-macros.cfg` replaces `PRINT_START`/`PRINT_END` (both are written so they work before the docks are
+calibrated, so the printer is usable the moment the load cell homes Z).
 
 Specific to front docks:
 
 * `dock_dir: -1` (docks are at the front, toward Y min).
-* `clearance_y` = highest `tN_dock_y` + 26 mm.
+* `clearance_y` = highest `tN_dock_y` + 26 mm, and never below 4 — that is the line the head travels along, and
+  at the far ends of X travel it clears the brackets by 4 mm there and not at all below Y 0.
+* Keep every calibrated dock centre inside **nozzle X 92–258** on a 350. The planned row (100/150/200/250) sits
+  8 mm inside each end; outboard of that the part-cooling ducts begin to pass over a socket. The whole travel
+  envelope is measured in [docs/geometry.md](docs/geometry.md#what-the-head-can-reach-without-hitting-anything).
 * Use a single `[homing_override]`: home Y first, then X at `clearance_y`, pick T0, then home Z with T0 (the INDX
   load cell replaces Voron Tap / the Z endstop). Keep your sensorless-homing current changes inside it.
 * Set `[stepper_y] position_min` to a few mm beyond your deepest `dock_y` (it is negative with front docks, and
