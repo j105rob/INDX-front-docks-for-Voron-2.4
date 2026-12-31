@@ -8,8 +8,8 @@ which is what the INDX firmware expects.
 
 ![Overview](docs/img/overview.png)
 
-> Status: **designed and clearance-checked in CAD, not yet printed or tested.** Built for a Voron 2.4r2 350 with
-> stock front idlers geometry (ChaoticLab machined tensioners on the author's machine). Check the clearances on
+> Status: **clearance-checked in CAD and printed; not yet run on a machine.** Built for a Voron 2.4r2 350 with
+> stock front idler geometry (ChaoticLab machined tensioners on the author's machine). Check the clearances on
 > your own printer before printing (see "Before you print").
 
 ## How it works
@@ -61,9 +61,14 @@ works out to about 0.4 MPa in the printed section and under 0.02 mm of deflectio
 | 272 mm | 60 mm (limit) | 30 mm | 95 mm |
 
 The extension occupies the bar's own line, 4 mm proud of it on each side, between the idlers. That space was checked
-against the whole gantry in CAD and nothing is in it — the nearest thing is the inner belt run, 23 mm outboard. The one
-consequence worth knowing: at dock height the sockets now reach to about **X 25 and X 325** on a 350, so if you drive
-the head to the dock row by hand, keep it between those. The docks themselves sit at X 100–250.
+against the whole gantry in CAD and nothing is in it — the nearest thing is the inner belt run, 23 mm outboard.
+
+What it does cost is room at the ends of the bar. On a 350 with a 300 mm bar the sockets reach inboard to about
+**X 55 and X 295**, so the head's part-cooling ducts, which stick out 37 mm each side of the nozzle, run out of room
+before the nozzle does. At dock depth the safe band for the nozzle is **X 92 to 258**; the docks at 100/150/200/250
+sit 8 mm inside each end of it. That is only a constraint while the head is in front of `clearance_y`, which is to
+say during a tool change — see [docs/geometry.md](docs/geometry.md#what-the-head-can-reach-without-hitting-anything)
+for the measured envelope, and keep the dock row centred on the bed, which is what maximises the margin.
 
 Both parts are shaped the way Voron and Bondtech parts are: every outside edge is broken by 0.5 mm, the load path
 from the plate into the arm is one large fillet, the arm's underside sweeps up to the plate instead of stepping, the
@@ -81,8 +86,8 @@ the Y-extrusion centre plane.
 
 | Qty | Part | Notes |
 |---|---|---|
-| 1 | Bracket L, Bracket R (printed) | `stl/indx_front_dock_bracket_l.stl`, `_r.stl` |
-| 1 | Socket L, Socket R (printed) | `stl/indx_front_dock_socket_l.stl`, `_r.stl` |
+| 1 each | Bracket L, Bracket R (printed) | `stl/indx_front_dock_bracket_l.stl`, `_r.stl` |
+| 1 each | Socket L, Socket R (printed) | `stl/indx_front_dock_socket_l.stl`, `_r.stl` |
 | 1 | 1515 extrusion, **272–392 mm** | Measure it and set `bar_len`. This build uses 300 mm. See [Bar length](#bar-length). |
 | 4 | Bondtech INDX Tool Dock 1515 | Bondtech part ACC01STS41816 |
 | 4 | M3×16 BHCS + 2020 M3 drop-in T-nut | top plates into the Y-extrusion top slot (2 per side) |
@@ -138,7 +143,8 @@ The STLs are exported in the printer's coordinate frame, so rotate them in the s
    and two in the front slot. They only go in from the ends, and the sockets block them afterwards. Push a socket onto
    each end until the bar bottoms out inside it, and nip the four M3×10 up lightly.
 5. Bolt the sockets to the arms (M3×10 through the slots) at mid-slot.
-6. Clamp the docks onto the bar at 50 mm centres with the spacing comb (below), centred on the gantry.
+6. Clamp the docks onto the bar at 50 mm centres with the spacing comb (below), centred on the gantry — centred is
+   not cosmetic, it is what leaves the head 8 mm of room at each end of the row (see [Bar length](#bar-length)).
 7. Follow Bondtech's dock calibration: with a tool in the head and the alignment jig
    (`INDX_Dock_calibration_tool.stl` in Bondtech's repo), set the bar height with the socket slots and the dock
    X positions on the bar, then run `CAL_SET_DOCK_Y` and `CALIBRATE_DOCK_X TOOL=n`.
@@ -164,8 +170,9 @@ Bondtech's simplified assembly happens to draw its two docks exactly 35.00 mm ap
 floor — read that as the tightest packing that can exist, not as a recommendation.
 
 **50 mm** is the default here, with the Radial Part Cooling fitted. It leaves about 3 mm of air to the tool parked
-on each side, and it costs nothing: four docks at 50 mm span 177 mm of a 392 mm bar, and on a 350 the dock centres
-land near X = 100 / 150 / 200 / 250. With CPAP ducts 45 mm is enough; with no part cooling at all, 40 mm.
+on each side, and it costs nothing: four docks at 50 mm span 177 mm, which fits inside the 240 mm of bar left free
+between the sockets on a 300 mm bar (and inside any longer bar), and on a 350 the dock centres land near
+X = 100 / 150 / 200 / 250. With CPAP ducts 45 mm is enough; with no part cooling at all, 40 mm.
 
 > **The pitch does not have to be accurate.** INDX measures each dock's real X itself with
 > `CALIBRATE_DOCK_X TOOL=n` and stores it, so the spacing only has to land every dock inside the clearance
@@ -197,8 +204,8 @@ were tightening.
 
 Front docks cost Y travel. With the defaults (350 printer):
 
-* The front of the bar sits at y = -61 mm in the stock CAD frame, and the head stops 3 mm short of the bracket top
-  plate when it docks.
+* The front of the bar sits at y = -61 mm in the stock CAD frame, and at the docking position the gantry's XY
+  joints clear the bracket top plates by 3.2 mm.
 * INDX keeps the printing nozzle at least 26 mm behind the parked tools (`clearance_y`), so the **first printable
   nozzle position is about 65 mm behind the bar front face**.
 * The INDX nozzle sits about 5 mm further forward on the carriage than a Stealthburner, which costs about 5 mm at
@@ -223,9 +230,16 @@ The CAD checks used the stock Voron 2.4r2 350 assembly. Check these on your prin
   is the one parameter you must set before printing — a 1 mm error just costs engagement, but a bar longer than
   `bar_len` will not fit between the sockets.
 
-Clearances measured in CAD (350, defaults): bracket to Z belt clamp 1.0 mm, to front idler top 1.0 mm, to tensioner
-2.0 mm, to belts 2.0 mm, to the XY joints at the docking position 3.2 mm, to the side panels 4 mm. Docks to the top
-front frame extrusion at Z max: about 30 mm.
+Clearances measured in CAD (350, defaults). Brackets against the gantry, which does not move relative to them:
+to the Z belt clamp 1.0 mm, to the front idler top 1.0 mm, to the tensioner 2.0 mm, to the belts 2.0 mm, to the XY
+joints at the docking position 3.2 mm, to the side panels 4 mm. Docks to the top front frame extrusion at Z max:
+about 30 mm.
+
+The **head**, which does move, was checked separately and by solid intersection rather than bounding boxes: it is
+clear of the brackets, sockets, bar and docks everywhere it can travel. Closest approaches are Bondtech's own dock
+body at 3.0 mm with a tool fully seated, the bar at 8.4 mm, and a socket end at 8.0 mm. The one case that is not
+clear needs the nozzle in the last few millimetres of X travel *and* a Y in front of `clearance_y`, which INDX
+never commands — [the full envelope is in docs/geometry.md](docs/geometry.md#what-the-head-can-reach-without-hitting-anything).
 
 ## Firmware and Klipper
 
