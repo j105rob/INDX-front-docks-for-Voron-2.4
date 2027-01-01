@@ -1069,6 +1069,43 @@ QUAD_GANTRY_LEVEL
 G28 Z
 ```
 
+#### Raise the idle timeout before a hot mesh
+
+Mesh at the bed temperature you print at — a 350 mm plate changes shape measurably as it heats, and
+a mesh is only valid at the temperature it was taken at. But that means a long heat-and-soak with no
+G-code running, and Klipper's default idle behaviour quietly undoes it. `DEFAULT_IDLE_GCODE` in
+`klippy/extras/idle_timeout.py` is simply:
+
+```gcode
+TURN_OFF_HEATERS
+M84
+```
+
+With the usual `[idle_timeout] timeout: 1800`, heating a large bed from cold plus a soak can exceed
+30 minutes of no G-code, and Klipper turns the bed off believing the machine was abandoned. Polling
+the API does **not** count — `/printer/objects/query` reads state without resetting the timer. On a
+real machine this fired just as the soak ended, and the mesh then probed a plate cooling from 110 C,
+producing a plausible-looking mesh that was quietly wrong. That is worse than an error.
+
+```gcode
+SET_IDLE_TIMEOUT TIMEOUT=7200    ; before heating
+M140 S110
+; ... soak, then G28 / QUAD_GANTRY_LEVEL / G28 Z / BED_MESH_CALIBRATE ...
+SET_IDLE_TIMEOUT TIMEOUT=1800    ; restore
+```
+
+**Let the nozzle reach equilibrium before probing, not during.** It sits over a hot plate absorbing
+radiant heat, and a nozzle that warms *while* the mesh runs adds a drift correlated with probe
+order — which on a front-to-back mesh looks exactly like a tilted bed. One machine saw the nozzle go
+52 to 61 C across a six-minute mesh. Park it over the hot bed through the soak so it is already
+stable when probing starts.
+
+> **Sanity-check a new probe against the old one.** If you still have the pre-conversion
+> `printer.cfg`, its `[bed_mesh default]` block is a free control. Comparing the same 49 points
+> probed by Voron Tap and by the INDX load cell on one machine gave a mean difference of
+> **+0.0023 mm** — which independently confirms `z_offset`, since nothing else ties the load cell's
+> absolute plane to a known-good reference.
+
 ### 9.9 Heater thermal model
 
 The induction coil is driven on/off; separately the board fits a **thermal model** used purely as a
