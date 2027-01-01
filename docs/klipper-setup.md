@@ -155,7 +155,7 @@ Y 0 is no longer safe at the ends of X travel.** Two ways to deal with that:
 | Head clips a bracket or socket | Any Y move below `clearance_y` | Keep `clearance_y` ≥ 4 and never jog Y below it except in a dock column — [the envelope is measured here](geometry.md#what-the-head-can-reach-without-hitting-anything) | Re-home |
 | Sensorless homing wrong for the new mass | 9.5 | Re-tune `driver_SGTHRS` **before** anything drives near the docks; five homes in a row before you trust it | Old values are in `printer.cfg.pre-indx` |
 | Nozzle digs into the plate | 9.7 | Probe over a corner first, `z_offset` conservative, raise it until the first layer is right | `z_offset` is one line |
-| Thermal model wrong → prints die | 9.9 | Calibrate with the duct in its final state, `min_power` not `off_below` | Redo `INDX_FAN_CALIBRATE` |
+| Thermal model wrong → prints die | 9.9 | Duct in its final state, nozzle ~1 mm off the plate, `min_power` not `off_below` | Redo `INDX_FAN_CALIBRATE` |
 | Can't print for days | — | Phase 0; stop at 9.10 and print single-tool | [Appendix B](#appendix-b--backing-out) |
 ---
 
@@ -1075,22 +1075,72 @@ The induction coil is driven on/off; separately the board fits a **thermal model
 safety net (runaway, a tool pulled mid-heat). It has to be calibrated once per tool type and cooling
 setup. A tool must be on the head — by hand via `MANUAL_TOOL_SEAT TOOL=0` is fine at this stage.
 
+`INDX_CALIBRATE` tunes the coil driver from cold, heats the tool to 200 C, holds 10 s and measures
+15 s of cooldown. On a real machine it went from 27 C to 200 C in **under ten seconds** and fitted
+`max_power` to 47.18 +/- 0.40 W. The first run is also the first time the coil has ever been driven:
+watch it, and keep the power switch in reach. Induction heats the *tool*, so the PCB and the plastics
+around it should stay cool — if they do not, kill power and check the wiring.
+
+**Calibrate with an empty tool.** `INDX_CALIBRATE` fits the bare tool's heat capacity;
+`INDX_LOAD_FILAMENT` then adds the filament's contribution from its own `density` and `hc` presets,
+and refuses to run at all until the thermal model is valid. Calibrating with filament loaded would
+bake that mass into the baseline and double-count it on every later load.
+
 ```gcode
 INDX_CALIBRATE          ; with part cooling OFF
-INDX_FAN_CALIBRATE
+SAVE_CONFIG             ; thermal model - this restart clears homing
+```
+
+#### Park the nozzle near the plate before INDX_FAN_CALIBRATE
+
+**This is not optional, and it is not only a CPAP concern.** The fan fit computes, per speed,
+
+```
+fan_power = (heater energy in) - (natural loss to ambient) - (heat capacity x temp change)
+```
+
+and discards any breakpoint where `fan_power` is not positive. It needs at least three.
+
+In open air the fan removes almost nothing measurable from the heated mass, so every point is
+discarded and you get `INDX fan model fit failed: not enough usable fan breakpoints (0)`. Measured on
+a real machine at 200 C: natural loss `175 / 27.01 = 6.5 W` against a heater supplying about
+`0.13 x 47.18 = 6.1 W` — negative at every speed. Close to a surface, the air is forced to turn and
+scrub around the nozzle instead of blowing past into free space, which is both a far stronger
+cooling regime and the one that actually applies while printing.
+
+The same machine failed twice at **Z 50** and succeeded at **Z 1** with *identical* dwell settings,
+so it is the proximity that matters, not the hold time. Home first, then:
+
+```gcode
+G28
+G90
+G0 X175 Y175 Z10 F3000
+G0 Z1 F300
+INDX_FAN_CALIBRATE BREAKS=6 HOLD_TIME=20 SETTLE_TIME=20
 SAVE_CONFIG
 ```
 
+Bondtech say 0.2 mm. Z 1 worked and is kinder to a PEI sheet — the nozzle sits there around three
+minutes at 200 C, and PEI's glass transition is about 217 C. Go lower only if Z 1 gives no signal,
+and then over something sacrificial.
+
+> **Re-home between the two calibrations.** Each `SAVE_CONFIG` restarts Klipper and clears the homed
+> state, so a positioning move after it fails with `Must home axis first` and the head silently stays
+> where it was. Equally, let the nozzle cool below ~50 C before re-homing: `G28 Z` probes by touching
+> the bed, and a hot nozzle will mark the plate.
+
 **CPAP or other high-flow cooling:** use `min_power:` in `[fan]`, never `off_below:` — the fit is
-most sensitive at low fan speeds, and `off_below` zeroes exactly the range that matters. Then
-calibrate with the hose and duct in their final configuration, nozzle about 0.2 mm above a clean
-plate:
+most sensitive at low fan speeds, and `off_below` zeroes exactly the range that matters. Calibrate
+with the hose and duct in their final configuration:
 
 ```gcode
 INDX_FAN_CALIBRATE BREAKS=50 MIN_SPEED=0.01 HOLD_TIME=20
 ```
 
-Watch the fan through the sweep: it must visibly change speed at every step.
+Watch the fan through the sweep: it must visibly change speed at every step. That is worth checking
+with your eyes before blaming anything else — but note that a fan which *is* stepping correctly can
+still produce a flat heater response in open air, which looks identical. Position the nozzle first,
+then suspect the fan.
 
 > Never raise `max_model_error` to stop shutdowns. A passive tool has no thermistor, so model
 > divergence is the main thing between a misbehaving coil and a fire. A print that dies a minute
@@ -1649,6 +1699,17 @@ or `MANUAL_TOOLHEAD_RESET`. After a half-seated pickup INDX refuses `G28 Z`, `CH
 
 The thermal model is diverging because the fan calibration is wrong. Redo `INDX_FAN_CALIBRATE` with
 the duct in its final state and `min_power` instead of `off_below`. Do not raise `max_model_error`.
+
+### INDX fan model fit failed: not enough usable fan breakpoints (0)
+
+Almost always the nozzle was parked in open air. The fit rejects any speed whose computed fan power
+is not positive, and in free space the fan removes less heat than the tool loses to ambient anyway.
+Park the nozzle about 1 mm above the plate and run it again — see
+[9.9](#park-the-nozzle-near-the-plate-before-indx_fan_calibrate). Longer `HOLD_TIME` does not help;
+a machine that failed at Z 50 succeeded at Z 1 with the same dwell.
+
+If it still fails with the nozzle low, check that the fan visibly changes speed at each step, and
+that the part cooling ducts are fitted and aimed at the nozzle.
 
 ### Host and MCU report different Klipper versions
 
