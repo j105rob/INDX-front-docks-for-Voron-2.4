@@ -8,9 +8,15 @@ which is what the INDX firmware expects.
 
 ![Overview](docs/img/overview.png)
 
-> Status: **clearance-checked in CAD and printed; not yet run on a machine.** Built for a Voron 2.4r2 350 with
-> stock front idler geometry (ChaoticLab machined tensioners on the author's machine). Check the clearances on
-> your own printer before printing (see "Before you print").
+> Status, **hardware**: the brackets are clearance-checked in CAD and printed, but **not yet installed** — no
+> machine has run on them. Built for a Voron 2.4r2 350 with stock front idler geometry (ChaoticLab machined
+> tensioners on the author's machine). Check the clearances on your own printer before printing (see
+> "Before you print").
+>
+> Status, **printer side**: further along. The author's Voron 2.4 350 has the INDX head fitted, flashed and
+> configured, and **printed a single-tool ABS Benchy on 2027-01-01** with the load cell as its Z probe. Steps 1
+> to 9 of [docs/klipper-setup.md](docs/klipper-setup.md) are written from that machine. Dock calibration and
+> tool changes — which is where these brackets come in — are still ahead.
 
 ## How it works
 

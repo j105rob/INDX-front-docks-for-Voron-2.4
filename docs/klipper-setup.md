@@ -13,12 +13,19 @@ the part you will not find there.
 > parts have been printed, but no machine has run on them yet — the crossbar and docks are not
 > installed.
 >
-> **Steps 1 to 9.6 have now been done on a real machine** (Voron 2.4 350, mainline Klipper v0.14,
-> Raspberry Pi 4) on 2027-01-01: the old CAN toolhead out, the INDX flashed and talking, the config
-> swapped, sensorless XY homing re-verified with the new head, and the load cell calibrated. Those
-> sections are written as things actually behaved. **Step 9.7 onward — Z homing, QGL, dock
-> calibration and tool changes — has not been run**, and every move near a dock is still untested.
-> Keep a hand on the emergency stop.
+> **All of steps 1 to 9 have now been done on a real machine** (Voron 2.4 350, mainline Klipper
+> v0.14, Raspberry Pi 4) on 2027-01-01, ending in a **successful 37-minute single-tool Benchy in
+> ABS**: the old CAN toolhead out, the INDX flashed and talking, the config swapped, sensorless XY
+> homing re-verified with the new head, the load cell calibrated, Z homed, QGL levelled, the heater
+> and fan thermal models fitted, a hot bed mesh taken and filament loaded. Those sections are
+> written as things actually behaved, mistakes included.
+>
+> The thermal model held through 37 minutes of real extrusion with no divergence, and the part
+> cooling model with it — which is the safety net that matters, because a passive tool has no
+> thermistor.
+>
+> **Step 10 onward — dock calibration and tool changes — has not been run**, and every move near a
+> dock is still untested. Keep a hand on the emergency stop.
 >
 > What *has* been checked in CAD, by solid intersection rather than bounding boxes, is that the head
 > clears the brackets, sockets, bar and docks everywhere it can travel —
@@ -1183,6 +1190,62 @@ then suspect the fan.
 > divergence is the main thing between a misbehaving coil and a fire. A print that dies a minute
 > after part cooling kicks in means the fan calibration is wrong — fix that.
 
+### 9.9b Load filament into the tool
+
+`INDX_LOAD_FILAMENT` is the one you want during bring-up — **not** Bondtech's `LOAD_FILAMENT
+TOOL=n TYPE=ABS`, which begins with `CHANGE_TOOL` and is therefore refused while
+`docks_calibrated` is `False`. Come back to `LOAD_FILAMENT` after step 10.
+
+> **Home first, then lift.** `INDX_LOAD_FILAMENT` extrudes a long way — on a real machine it took
+> **53.4 mm to load and another 75.9 mm to prime**, about 130 mm in total. Run it with the head
+> where the mesh or a probe left it and all of that lands on your plate. This is a mistake made on
+> the test machine; do not repeat it.
+>
+> ```gcode
+> G28
+> G90
+> G0 X175 Y175 Z20 F3000     ; anywhere clear, well above the bed
+> ```
+
+Then set a temperature, feed the filament in by hand until the drive grips it, and load:
+
+```gcode
+M104 S255                  ; your material's temperature
+; wait for temperature, then feed filament until the drive bites
+INDX_LOAD_FILAMENT
+SAVE_CONFIG                ; optional - persists the measured filament parameters
+```
+
+**It has no filament sensor.** It extrudes up to 120 mm at 10 mm/s while watching the nozzle's
+*energy balance*, and detects the filament arriving by the heat it absorbs. That is why it demands a
+valid thermal model — the model is the sensor. It follows that the filament must already be engaged
+in the drive gear: it cannot reach further back than `MAX_LENGTH`.
+
+It reports what it measured:
+
+```
+INDX filament loaded after 53.4 mm; primed 75.9 mm.
+filament_density: 1.0000 g/cm^3
+filament_heat_capacity: 2.2941 J/g/K
+```
+
+**The density of exactly 1.0000 is not a measurement.** The method only sees energy per millimetre,
+which is `density x heat_capacity x area x ΔT`, so it pins density at 1.0 and rolls everything into
+the heat capacity figure. Judge the *product*, not either number alone.
+
+Worth knowing how far the three available figures diverge for one black ABS:
+
+| Source | density | heat capacity | product |
+|---|---|---|---|
+| Measured by `INDX_LOAD_FILAMENT` | 1.0000 | 2.2941 | **2.294** |
+| Module default, if you never measure | 1.20 | 1.80 | 2.160 |
+| Bondtech's `ABS` preset in `LOAD_FILAMENT` | 1.04 | 1.40 | 1.456 |
+
+The default is within 6% of measured, so skipping this step is not dangerous. The `ABS` preset is
+considerably lower — plausibly because a filament's effective heat capacity *averaged from room
+temperature to 255 C* is higher than its room-temperature value. `LOAD_FILAMENT ... MEASURE=1`
+measures instead of using the preset, which is the better option once docks are calibrated.
+
 ### 9.10 Stop here — you have a printer again
 
 This is the end of the downtime, and it is worth stopping to notice. With the load cell homing Z and
@@ -1791,7 +1854,8 @@ too long, 5+3 = IR self-test failed). Reflash if it persists.
 | `CALIBRATE_DOCK_X TOOL=n` / `READ_DOCK_POSITION TOOL=n` | Reports `dock_x` |
 | `T0`…`T3` / `CHANGE_TOOL TOOL=n` / `PARK_TOOL` | Tool changes |
 | `CAL_Z` / `CAL_CHECK_OFFSETS` / `RESET_TOOL_OFFSETS` | Z offsets per tool |
-| `LOAD_FILAMENT TOOL=n TYPE=…` / `SET_TOOL_FILAMENT TOOL=n …` | Filament properties per tool |
+| `LOAD_FILAMENT TOOL=n TYPE=…` / `SET_TOOL_FILAMENT TOOL=n …` | Filament properties per tool. `LOAD_FILAMENT` starts with `CHANGE_TOOL`, so it needs calibrated docks |
+| `INDX_LOAD_FILAMENT` | Loads and primes the tool already on the head. Works before dock calibration. **Home and lift first — it extrudes ~130 mm** |
 | `MODE_SPORT` | Faster tool changes (drops back to normal after a failed seat check) |
 | `INDX_EXTRUDER_MOVE DISTANCE=… SPEED=… CURRENT=…` | Cold-capable E move. Drives the latch **and** filament — one motor does both |
 | `LOAD_CELL_DIAGNOSTIC` | Load cell health. Measured and configured samples/sec must agree |
