@@ -93,9 +93,33 @@ MANUAL_TOOL_SEAT TOOL=0
 `SET_GCODE_OFFSET`, from values stored in `save_variables` by its own calibration macros. An offset
 entered in the slicer as well would be applied twice.
 
-**A prime tower is effectively mandatory.** Bondtech ship no purge or wipe macro — `grep` for one and
-there is nothing. Whatever cleans the nozzle after a change has to come from the slicer, or from a
-purge macro you write yourself and call from the tool-change G-code.
+**You probably do not want a prime tower — but you do need somewhere to purge.** A tower exists to
+flush material transitions through a shared hotend, and INDX tools never share a nozzle, so there is
+nothing to flush. Nor do INDX tools ooze while parked the way other toolchangers' do: the induction
+coil is in the *head*, not the tool, and `indx-tc-macros.cfg` cuts the heat before every dock
+approach —
+
+```gcode
+# SAFETY: heater off before any dock approach. M400 first: it waits
+# for the print moves still queued (and the hop), so the heat is not
+# cut while the nozzle is still extruding.
+M400
+M104 S0
+```
+
+— so a docked tool is passively cooling, not idling hot.
+
+What remains is that **each tool is reheated from cold at pickup** ("INDX heats each tool at pickup"),
+so its first extrusion follows a melt from solid: the meniscus has retracted and pressure has to be
+re-established. That first unreliable extrusion has to go somewhere other than the part.
+
+A **purge bucket and brush** is the better answer than a tower — less waste, and nothing added to the
+print. The catch is that Bondtech ship no purge or wipe macro at all (`grep` for one; there is
+nothing), so you have to write it and call it after pickup. A prime tower is the fallback if you have
+no bucket.
+
+If you do add a bucket, check its position against the dock row: on a front-dock machine anything at
+`Y < clearance_y` is inside the docks.
 
 **Do not pick the tool up twice.** `PRINT_START` ends with `T{TOOL}`. If Orca also emits its own
 `T<n>` immediately afterwards, delete the `T{TOOL}` from `PRINT_START` and let the slicer own it.
