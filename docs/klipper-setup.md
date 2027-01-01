@@ -625,7 +625,7 @@ run_current: 0.6
 
 [fan]
 pin: indxmcu:part_cooling
-tachometer_pin: indxmcu:part_cooling_tacho
+#tachometer_pin: indxmcu:part_cooling_tacho   ; 4-wire fans only - see below
 
 [neopixel indx]
 pin: indxmcu:led
@@ -937,6 +937,11 @@ Two things to know before you judge this test:
 M106 S255
 M107
 ```
+
+Watch the fan, do not trust a reading. **Bondtech's Dual 4010 part cooling fans are 2-wire and
+have no tachometer**, so a configured `tachometer_pin` reports `rpm: 0.0` at every speed — which is
+indistinguishable from a fan that is not turning at all. Leave `tachometer_pin` commented out
+unless you have fitted a 4-wire fan; nothing in Klipper or Bondtech's macros reads fan rpm.
 
 ### 9.4 Accelerometer
 
