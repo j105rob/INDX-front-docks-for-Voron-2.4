@@ -1014,8 +1014,36 @@ Until `docks_calibrated: True`, `G28` will not go fetch T0 from a dock — which
 want while the dock coordinates are still placeholders. The nozzle should touch the bed gently at
 the probe point and lift to `probe_z_clearance`.
 
-Check the result and tune `z_offset` in `[load_cell_probe]` the usual way (paper under the nozzle,
-or a first-layer test later). Too little and the first layer sits high; too much and the nozzle digs.
+Check the result and tune `z_offset`. Do it **after** `QUAD_GANTRY_LEVEL` and a fresh `G28 Z`, or
+you will calibrate against a stale Z.
+
+Bondtech wrap Klipper's command as `Z_OFFSET_APPLY_PROBE`, which bakes the live Z adjustment into
+`z_offset` — so the flow is babystepping with paper, not `PROBE_CALIBRATE`:
+
+```gcode
+G90
+G0 X175 Y175 Z2 F3000          ; bed centre, deliberately high
+G0 Z0.5 F300                   ; check the gap really looks like 0.5 mm
+G0 Z0.1 F120                   ; paper test height
+SET_GCODE_OFFSET Z_ADJUST=-0.05 MOVE=1    ; repeat until the paper just drags
+Z_OFFSET_APPLY_PROBE
+```
+
+Aim for *slight drag*, not tight. A cold plate expands toward the nozzle as it heats, so a cold
+offset that feels perfect runs close when hot; refine it with a first-layer test once the heater
+works.
+
+> **`SAVE_CONFIG` will not persist this.** Klipper refuses with `section 'load_cell_probe' option
+> 'z_offset' conflicts with included value`, because autosave writes into `printer.cfg` and
+> `z_offset` is set in an included file — and the option is required, so it cannot simply be
+> deleted. `Z_OFFSET_APPLY_PROBE` still prints the right number: copy it into `z_offset` in
+> `indx-toolhead.cfg` by hand, then `FIRMWARE_RESTART`. `counts_per_gram` and
+> `reference_tare_counts` autosave normally; only `z_offset` is affected. The old Tap setup had the
+> same constraint, with its `z_offset` in `btt-eeb-can.cfg`.
+
+For a nozzle-contact load cell the answer should come out near **zero** — the probe triggers when
+the nozzle meets the bed, so there is little offset to have. A real machine calibrated to exactly
+`0.000` from the `-0.15` placeholder.
 
 ### 9.8 Quad gantry level and mesh
 
@@ -1028,6 +1056,18 @@ softened filament on the tip reads high and marks the plate. Same for `BED_MESH_
 
 The INDX nozzle sits roughly 5 mm further forward on the carriage than a Stealthburner, so check that
 your QGL points and mesh limits are still inside the new travel.
+
+> **Re-home Z immediately after QGL.** Levelling moves all four Z motors, so the Z you homed before
+> it is stale. That bites unusually hard here: a toolhead swap can leave the gantry several
+> millimetres out — one real machine started at a **5.79 mm** probed-point range — and corrections
+> that large put Z badly wrong. On that machine the nozzle sat 2 to 3 mm above the bed while Klipper
+> reported 0.5 mm, which looks exactly like a broken `z_offset` and sends you chasing the wrong
+> thing.
+
+```gcode
+QUAD_GANTRY_LEVEL
+G28 Z
+```
 
 ### 9.9 Heater thermal model
 
