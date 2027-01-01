@@ -259,9 +259,14 @@ Raspberry Pi ── USB-C data cable ──► Link Board ── XT30 Link Cable
 5. Mount the Link Board where the 100 cm Link Cable can reach the head *at the front of the gantry*
    with the head at both front corners, and where the USB run stays under 2 m. On a 2.4 the gantry
    near the cable-chain exit usually works better than the electronics bay.
-6. 24 V + GND from the PSU to the Link Board, then the Link Cable to the head, then USB to the Pi.
+6. **Fit the Link Board's 4 A fuse.** It ships *loose in the parts bag*, and its holder — a pair of
+   blade clips beside the blue `PWR` LED — is empty out of the box. Nothing downstream of it works
+   until it is in, and the board looks alive without it, so this is easy to miss entirely.
+7. 24 V + GND from the PSU to the Link Board, then the Link Cable to the head, then USB to the Pi.
 
-Power on. On the Link Board and the head you should get the VIN (blue) and 3V3 (green) LEDs.
+Power on. The Link Board's blue `PWR` LED should light, and so should the head's. If the Link Board
+lights but the head stays dark, see
+[*Nothing on the USB bus at all*](#nothing-on-the-usb-bus-at-all--not-even-a-failed-device).
 
 > **FFC warning:** if you ever separate the two PCBs inside the head, insert the 20-way flat cables
 > dead straight — an angled insert shorts pins and powering up afterwards will likely kill the board.
@@ -286,16 +291,22 @@ sudo apt install -y build-essential gcc-arm-none-eabi binutils-arm-none-eabi \
 
 ### 3.2 Put the board into the bootloader
 
-With the printer **powered off**, fit the **CAN RESET** jumper on the INDX MCU PCB, then power up.
-The front LEDs blink blue in DFU mode. Check the host sees it:
+**Check whether you need to.** A Smart Head fresh from Bondtech usually ships blank and comes up in
+the bootloader on its own. Power on and look:
 
 ```bash
 lsusb | grep -i 04d8:e483
 ```
 
-You want a line naming **"INDX Toolboard Bootloader"** / Bondtech AB. Nothing? Re-seat the Link
-Cable, confirm both switches are on USB, and see *Link Board not detected* in Troubleshooting below
-(Pi 3 owners especially).
+A line naming **"INDX Toolboard Bootloader"** / Bondtech AB means you are already there — go
+straight to 3.3. The jumper is only needed to recover a board that is *running* firmware.
+
+To force it: printer **powered off**, fit the **CAN RESET** jumper on the INDX MCU PCB, power up.
+The front LEDs blink blue in DFU mode and the same `lsusb` line appears.
+
+Nothing at all? Re-seat the Link Cable, confirm both switches are on USB, and see
+[*Nothing on the USB bus at all*](#nothing-on-the-usb-bus-at-all--not-even-a-failed-device) below —
+on a new Link Board the commonest cause by far is the unfitted 4 A fuse.
 
 > The running firmware uses the same `04d8:e483` VID:PID as the bootloader. Tell them apart by the
 > product string, or by `ls /dev/serial/by-id/` — a `usb-Bondtech_INDX...` entry means the board is
@@ -328,6 +339,10 @@ cd indx_klipper
 make                                   # builds the firmware
 make flash FLASH_DEVICE=04d8:e483      # flashes the board in the bootloader
 ```
+
+> **`make flash` runs `sudo dfu-util`.** If `sudo` wants a password on your host, run that one
+> command yourself in a terminal. It is the only step in this entire guide that needs root — the
+> build, the host module and every bring-up step below run as your normal user.
 
 `install.sh` does two things, both reversible: it symlinks `host/` to
 `~/klipper/klippy/extras/indx` (and adds that path to `.git/info/exclude` so Klipper's own git stays
@@ -1340,6 +1355,43 @@ costs you two hours and buys nothing.
 
 ## Troubleshooting
 
+### Nothing on the USB bus at all — not even a failed device
+
+`lsusb` shows no `04d8:e483`, and unplugging and replugging the host USB cable logs **nothing** in
+`dmesg`. Not a failed enumeration, not an error — silence. That is an electrically empty port, and
+on a newly built INDX the first thing to suspect is the **Link Board's 4 A fuse**.
+
+**Bondtech ships that fuse loose in the parts bag.** Its holder is a pair of PCB blade clips on the
+Link Board — on v1.1 they are on the left edge, beside the blue `PWR` LED. Fit the fuse.
+
+The symptom misleads because the board looks alive without it:
+
+| What you see | Why |
+|---|---|
+| 24 V at the input screw terminals | you are probing *upstream* of the fuse |
+| 0 V at the output to the head | the fuse is the break |
+| The red `USB` LED lit | it reports the mode switch position, not a USB connection |
+| The blue `PWR` LED dark | this is the one that tells the truth |
+| The Smart Head completely dark | it never received 24 V |
+| Nothing whatsoever in `dmesg` | see below |
+
+The total silence is the giveaway. **The Link Board carries its own USB hub** — a QinHeng
+`1a86:8091` — and that hub is powered through the fuse. With the fuse out the hub never enumerates,
+so the host sees an empty port rather than a broken device, and the Smart Head behind the hub is
+invisible. A charge-only USB cable produces identical silence, so rule the fuse out first: it costs
+nothing and it is the likelier of the two on a new build.
+
+With the fuse fitted, `lsusb` gains both:
+
+```
+Bus 001 Device 003: ID 1a86:8091 QinHeng Electronics USB HUB
+Bus 001 Device 006: ID 04d8:e483 Microchip Technology, Inc. INDX Toolboard Bootloader
+```
+
+Nothing blows this fuse in normal service. If yours was already fitted and is open, find out why
+before replacing it — ohm the link cable's power pair with both ends disconnected, looking for a
+short, and check the head the same way.
+
 ### `indxmcu` not connecting
 
 In order of likelihood:
@@ -1349,6 +1401,10 @@ In order of likelihood:
 3. **Mode switch** — one or both boards still on CAN. Both must be USB for Klipper.
 4. **Link Cable** not fully seated at one end.
 5. Charge-only or poor USB cable, or a total USB run over 2 m.
+
+If `lsusb` shows **nothing at all** — no `04d8:e483`, no hub, and a replug logs nothing in `dmesg` —
+this is not the list you want. Go to
+[*Nothing on the USB bus at all*](#nothing-on-the-usb-bus-at-all--not-even-a-failed-device).
 
 Dead firmware, board unreachable: power off, fit the CAN RESET jumper, power on (the bootloader takes
 over), reflash, power off, remove jumper.
