@@ -883,7 +883,7 @@ dock. Front docks and a rear Y endstop are a good combination.
 Finally, `home_check_seat` in `indx.cfg` decides whether the load cell has to confirm a tool is
 seated before `G28 Z`. It is `False` by default, and leaving it there is reasonable: the cell is a
 good contact detector but a poor scale, and a drifted tare will refuse homings that were fine.
-`INDX STATUS` shows the live reading on its `SEAT FORCE` line either way.
+`TOOL_STATUS` shows the live reading on its `SEAT FORCE` line either way.
 
 ---
 
@@ -902,7 +902,7 @@ In Mainsail/Fluidd, `indxmcu` should show as connected. If it times out, see *`i
 connecting* below. Then:
 
 ```gcode
-INDX STATUS
+TOOL_STATUS
 ```
 
 ### 9.2 Extruder direction
@@ -918,6 +918,13 @@ M302 P0
 ```
 
 The gear should turn in the feed direction. If not, add `!` to `dir_pin` in `[extruder]` and restart.
+
+Two things to know before you judge this test:
+
+* **That motor is near-silent.** The extruder driver runs StealthChop at every speed (`tpwmthrs`
+  sits at maximum), so hearing nothing tells you nothing. Watch the gear, or watch filament move.
+* **This move also moves the latch.** The latch and the filament drive are the same motor, so
+  every extruder move is also a latch move. Keep the head empty for this test.
 
 ### 9.3 Part cooling fan
 
@@ -966,6 +973,11 @@ SAVE_CONFIG
 
 That writes `counts_per_gram` and `reference_tare_counts` and restarts. The macro unlocks the latch
 afterwards so you can lift the tool back off.
+
+> **The "no filament" requirement is not fussiness.** The latch and the filament drive are the same
+> motor, so filament loaded into a tool physically tethers it to the head and no latch movement can
+> free it. If a tool will not come off, see
+> [A tool will not come off the head](#a-tool-will-not-come-off-the-head).
 
 ### 9.7 First Z home
 
@@ -1434,6 +1446,97 @@ home before X, and X must home at `clearance_y`.
 
 Heat the nozzle, or on Kalico `M302 P1` to allow cold extrusion (`M302 P0` after).
 
+### A tool will not come off the head
+
+`MANUAL_TOOL_REMOVE` reports success, the latch is commanded open, and the tool stays put.
+
+First, know what a released tool looks like. Bondtech: *"The tool is released the moment the latch
+opens, so support it with your hand first or it will drop."* The interface is a Maxwell coupling —
+a 3-point kinematic coupling, not a friction fit. **A tool that clings is a tool that is still
+latched**, and pulling harder is never the answer.
+
+Work through these in order. The first two are far more likely than a hardware fault.
+
+**1. Is there filament in the tool?** The latch and the filament drive are *the same motor* —
+Bondtech's own macro header calls it "the latch motor (the extruder drive)". Filament loaded into a
+tool is a solid rod spanning the joint between head and tool, and it tethers them together. No
+amount of latch movement will free it.
+
+If the tool has **never been heated**, the filament is just a rod in a tube and retracts cold:
+
+```gcode
+INDX_EXTRUDER_MOVE DISTANCE=-50 SPEED=4 CURRENT=0.6
+```
+
+Repeat until it is clear of the tool. `INDX_EXTRUDER_MOVE` bypasses `min_extrude_temp`, which is
+why this works with everything cold. If the tool **has** been heated, bring it to the material's
+unload temperature first or you will leave a plug in the melt zone — then switch the heater **off
+again before touching the tool**, because removing a tool while the induction coil is active
+crashes the PCB firmware.
+
+**2. Hold a dock against the tool and cycle the latch.** The Tool Dock Activator is, in Bondtech's
+words, *"the component that triggers the INDX latch mechanism during pickup"*, and
+`_SYNC_UNLOCK_DANCE` — the normal release — works *against* the dock. On a machine whose docks are
+not installed yet, `MANUAL_TOOL_REMOVE` on its own may not release a tool at all, however many
+times you run it.
+
+Hold a dock onto the tool by hand, press the tool **into** the head, and run a full lock-then-open
+cycle while keeping that pressure on:
+
+```gcode
+INDX_EXTRUDER_MOVE DISTANCE=25 SPEED=5 CURRENT=0.6     ; full lock, slips at the stop
+INDX_EXTRUDER_MOVE DISTANCE=-25 SPEED=5 CURRENT=0.6    ; full open, slips at the stop
+```
+
+Press in, never pull: a latch carrying spring preload cannot retract while loaded, and pulling
+loads it.
+
+Expect the stepper to **click** several times during each move. That is the mechanism slipping at
+its end stop, and it is how over-travel is absorbed. It also means **commanded E position has no
+fixed relationship to latch position** — do not do arithmetic on it, and do not trust it as a
+record of where the latch is.
+
+Afterwards, put INDX's bookkeeping back in step with reality:
+
+```gcode
+MANUAL_TOOLHEAD_RESET
+```
+
+**3. Only now treat it as hardware.** Bondtech: *"If the latch itself will not move, stop"* and
+*"Do not attempt to force the mechanism open or closed if it is stuck."* Inspect for bent parts,
+broken clips, or anything out of position. Their maintenance checks are the useful ones: with the
+extruder fully closed the activator *"should be able to be pushed slightly up and down easily"*,
+and the magnet activator assembly *"should move completely friction-free, with no resistance"*. If
+either is stiff or jammed, contact support at bondtech.se/contact before continuing.
+
+#### Prove the motor before you blame the latch
+
+Two things will mislead you badly here.
+
+**Silence is not evidence.** StealthChop runs at every speed on this driver, so the motor is
+near-silent. "I can't hear it" is not a symptom.
+
+**A large load-cell reading is not clamp force.** With a tool on the head the reading shifts by a
+few percent of sensor capacity — but most of that is the tool's *weight*, which is there whether
+the latch grips or not. Only a small part is latch preload, so a big number does not mean
+"clamped hard".
+
+Use these instead. `MSCNT` is the driver's own microstep counter; if it changes across a commanded
+move, step pulses are arriving and the driver is stepping the motor:
+
+```gcode
+DUMP_TMC STEPPER=extruder                              ; note MSCNT
+INDX_EXTRUDER_MOVE DISTANCE=-10 SPEED=2 CURRENT=0.6
+DUMP_TMC STEPPER=extruder                              ; MSCNT must have changed
+```
+
+The same dump answers the rest of the electrical question: `adc_vsupply` confirms 24 V at the
+driver, `MSCURACT` shows real current in the coils, and `GSTAT: 00000000` means no open-load or
+short fault.
+
+Then the one diagnostic with a *visible* output: **watch the filament** while commanding a retract.
+If it moves, the motor and the drive gears are both good and the fault lies downstream of them.
+
 ### INDX thinks the wrong tool is loaded
 
 `MANUAL_TOOL_SEAT TOOL=n` (it really is on the head), `MANUAL_TOOL_REMOVE` (take it off and dock it),
@@ -1480,7 +1583,7 @@ too long, 5+3 = IR self-test failed). Reflash if it persists.
 
 | Command | What it does |
 |---|---|
-| `INDX STATUS` | Live state: active tool, latch, seat force |
+| `TOOL_STATUS` (or bare `INDX`) | Live state: active tool, latch, seat force. **Not** `INDX STATUS` — that is rejected |
 | `CALIBRATE_LOAD_CELL` / `CALIBRATE_LOAD_CELL_APPLY GRAMS=1600` | Load cell tare and calibration |
 | `INDX_CALIBRATE` / `INDX_FAN_CALIBRATE` | Thermal model and fan model (then `SAVE_CONFIG`) |
 | `MANUAL_TOOL_SEAT TOOL=n` / `MANUAL_TOOL_REMOVE` / `MANUAL_TOOLHEAD_RESET` | Tell INDX what is on the head |
@@ -1490,6 +1593,8 @@ too long, 5+3 = IR self-test failed). Reflash if it persists.
 | `CAL_Z` / `CAL_CHECK_OFFSETS` / `RESET_TOOL_OFFSETS` | Z offsets per tool |
 | `LOAD_FILAMENT TOOL=n TYPE=…` / `SET_TOOL_FILAMENT TOOL=n …` | Filament properties per tool |
 | `MODE_SPORT` | Faster tool changes (drops back to normal after a failed seat check) |
+| `INDX_EXTRUDER_MOVE DISTANCE=… SPEED=… CURRENT=…` | Cold-capable E move. Drives the latch **and** filament — one motor does both |
+| `LOAD_CELL_DIAGNOSTIC` | Load cell health. Measured and configured samples/sec must agree |
 
 ---
 
