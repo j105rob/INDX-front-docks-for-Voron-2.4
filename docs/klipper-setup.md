@@ -10,10 +10,15 @@ fix this page. Front-dock specifics (`dock_dir`, `clearance_y`, `position_min`, 
 the part you will not find there.
 
 > **Status:** the bracket geometry in this repo is designed and clearance-checked in CAD, and the
-> parts have been printed, but no machine has run on them yet. The INDX-specific Klipper steps below
-> follow Bondtech's documentation and the `indx_klipper` sources (read 2026-12-29); they have not
-> been executed end to end on a machine.
-> Treat every move near the docks as untested and keep a hand on the emergency stop.
+> parts have been printed, but no machine has run on them yet — the crossbar and docks are not
+> installed.
+>
+> **Steps 1 to 9.6 have now been done on a real machine** (Voron 2.4 350, mainline Klipper v0.14,
+> Raspberry Pi 4) on 2027-01-01: the old CAN toolhead out, the INDX flashed and talking, the config
+> swapped, sensorless XY homing re-verified with the new head, and the load cell calibrated. Those
+> sections are written as things actually behaved. **Step 9.7 onward — Z homing, QGL, dock
+> calibration and tool changes — has not been run**, and every move near a dock is still untested.
+> Keep a hand on the emergency stop.
 >
 > What *has* been checked in CAD, by solid intersection rather than bounding boxes, is that the head
 > clears the brackets, sockets, bar and docks everywhere it can travel —
@@ -971,13 +976,25 @@ CALIBRATE_LOAD_CELL_APPLY GRAMS=1600
 SAVE_CONFIG
 ```
 
-That writes `counts_per_gram` and `reference_tare_counts` and restarts. The macro unlocks the latch
-afterwards so you can lift the tool back off.
+That writes `counts_per_gram` and `reference_tare_counts` and restarts.
+
+> **Have a dock in your hand before you seat that tool.** `CALIBRATE_LOAD_CELL_APPLY` ends with an
+> unlock and tells you to lift the tool off — but that unlock is a plain `full_open_e` move, and
+> **it will not release anything unless a dock is held against the tool**. On a machine whose docks
+> are not installed yet this strands the tool on the head every time. Hold a dock against it and
+> run `MANUAL_TOOL_REMOVE`. See
+> [A tool will not come off the head](#a-tool-will-not-come-off-the-head).
 
 > **The "no filament" requirement is not fussiness.** The latch and the filament drive are the same
 > motor, so filament loaded into a tool physically tethers it to the head and no latch movement can
-> free it. If a tool will not come off, see
-> [A tool will not come off the head](#a-tool-will-not-come-off-the-head).
+> free it. Pull the filament right out of the Smart Head first — not merely clear of the tool. The
+> lock move drives `+21` in the feed direction, which will push filament straight back into the
+> tool if any is still in the gears.
+
+Expect the calibration to warn `Load cell capacity is more than 25Kg!` and suggest a higher sensor
+gain. There is nothing to do: `gain` already defaults to **128**, the maximum the driver offers.
+The INDX cell is simply a high-capacity one, and at ~242 counts/gram a 150 g trigger force is still
+tens of thousands of counts above the noise.
 
 ### 9.7 First Z home
 
@@ -1474,33 +1491,67 @@ unload temperature first or you will leave a plug in the melt zone — then swit
 again before touching the tool**, because removing a tool while the induction coil is active
 crashes the PCB firmware.
 
-**2. Hold a dock against the tool and cycle the latch.** The Tool Dock Activator is, in Bondtech's
-words, *"the component that triggers the INDX latch mechanism during pickup"*, and
-`_SYNC_UNLOCK_DANCE` — the normal release — works *against* the dock. On a machine whose docks are
-not installed yet, `MANUAL_TOOL_REMOVE` on its own may not release a tool at all, however many
-times you run it.
+**2. A dock must be held against the tool. This is not optional.** The Tool Dock Activator is, in
+Bondtech's words, *"the component that triggers the INDX latch mechanism during pickup"*, and
+`_SYNC_UNLOCK_DANCE` — the normal release — works *against* the dock. With no dock present, **the
+latch does not move at all**, and no amount of motor travel substitutes for it.
 
-Hold a dock onto the tool by hand, press the tool **into** the head, and run a full lock-then-open
-cycle while keeping that pressure on:
+That is measured, not inferred. With a tool locked on the head and a calibrated load cell, open
+travel was added in steps with no dock anywhere near the tool:
+
+| Open travel commanded | Load cell |
+|---|---|
+| −11 (Bondtech's `full_open_e`) | −4.61% |
+| −13 | −4.71% |
+| −15 | −4.73% |
+| −17 | −4.71% |
+| −19 | −4.77% |
+| −21 (matching the full +21 lock) | −4.83% |
+
+The preload never shifted. Then the same command was run twice in one session on one tool, with
+nothing different but the dock:
+
+| `MANUAL_TOOL_REMOVE` | Load cell |
+|---|---|
+| no dock | −4.82% → −4.77% — still clamped |
+| **dock held against the tool** | −4.44% → **−0.04%** — released |
+
+The dock is the gate, not the distance.
+
+So on a machine whose docks are not yet installed — which is every machine during bring-up —
+**hold a dock against the tool by hand** and run Bondtech's own macros:
 
 ```gcode
-INDX_EXTRUDER_MOVE DISTANCE=25 SPEED=5 CURRENT=0.6     ; full lock, slips at the stop
-INDX_EXTRUDER_MOVE DISTANCE=-25 SPEED=5 CURRENT=0.6    ; full open, slips at the stop
+MANUAL_TOOL_REMOVE
 ```
 
-Press in, never pull: a latch carrying spring preload cannot retract while loaded, and pulling
-loads it.
+Support the tool as it releases; Bondtech: *"The tool is released the moment the latch opens, so
+support it with your hand first or it will drop."*
 
-Expect the stepper to **click** several times during each move. That is the mechanism slipping at
-its end stop, and it is how over-travel is absorbed. It also means **commanded E position has no
-fixed relationship to latch position** — do not do arithmetic on it, and do not trust it as a
-record of where the latch is.
+> **Do not add travel to "help".** `+21` to lock and `−11` to open are the only values the
+> mechanism wants. Anything beyond them drives a hard stop and skips steps audibly, which buys
+> nothing — the dock is the gate, not the distance — and puts needless wear on the most expensive
+> part of the printer.
 
 Afterwards, put INDX's bookkeeping back in step with reality:
 
 ```gcode
 MANUAL_TOOLHEAD_RESET
 ```
+
+#### Two rules that follow
+
+**Clicking on the lock is normal. Clicking on the unlock is not.** `MANUAL_TOOL_SEAT` drives `+11`
+and then a further `+10`. The latch reaches its stop at around 11 mm, so that second move is
+deliberate over-travel absorbed by the mechanism, and it clicks every time — measured from a latch
+the load cell showed was fully open beforehand. `MANUAL_TOOL_REMOVE`'s `−11` travels *away* from
+the stop and is silent. **A clicking unlock means something is wrong: stop.**
+
+Check the load cell before locking and lock only at about 0% regardless. There is no reason to
+drive a lock into a latch that is already locked, even if the mechanism tolerates it.
+
+**Commanded E position says nothing about latch position.** The mechanism slips at its stops, so
+the numbers Klipper reports are bookkeeping. Do not do arithmetic on them.
 
 **3. Only now treat it as hardware.** Bondtech: *"If the latch itself will not move, stop"* and
 *"Do not attempt to force the mechanism open or closed if it is stuck."* Inspect for bent parts,
@@ -1516,10 +1567,16 @@ Two things will mislead you badly here.
 **Silence is not evidence.** StealthChop runs at every speed on this driver, so the motor is
 near-silent. "I can't hear it" is not a symptom.
 
-**A large load-cell reading is not clamp force.** With a tool on the head the reading shifts by a
-few percent of sensor capacity — but most of that is the tool's *weight*, which is there whether
-the latch grips or not. Only a small part is latch preload, so a big number does not mean
-"clamped hard".
+**A resting tool reads almost nothing.** Once the load cell is calibrated it becomes the reliable
+latch-state indicator, but only after locking. A tool sitting on the coupling with the latch open
+reads about **0%**; the same tool locked reads about **−4.8%**. The signal is latch spring preload,
+matching Bondtech's own wording — *"a seated tool adds its latch **spring preload**"* — not the
+tool's weight. So there is no way to confirm a tool is seated before you lock it, and a near-zero
+reading after an open move is how you confirm the latch actually released:
+
+```gcode
+LOAD_CELL_DIAGNOSTIC     ; about 0% = open, about -4.8% = clamped
+```
 
 Use these instead. `MSCNT` is the driver's own microstep counter; if it changes across a commanded
 move, step pulses are arriving and the driver is stepping the motor:
