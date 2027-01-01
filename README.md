@@ -248,6 +248,12 @@ SSH, stripping the old CAN toolhead out of `printer.cfg`, the INDX config blocks
 with Voron sensorless homing, and a bring-up test order that keeps the head away from the docks until the
 coordinates are proven.
 
+**[docs/orca-slicer.md](docs/orca-slicer.md) covers the slicer.** Mostly it is about stopping OrcaSlicer
+heating the nozzle before `PRINT_START` has homed, levelled and meshed — every probe point is the nozzle
+touching the bed, so a hot nozzle reads high and marks the plate. Also: why tool offsets belong in INDX and
+not in the slicer, why a prime tower is effectively mandatory, and how to verify the sliced file rather than
+trusting the settings dialog.
+
 > Coming from a CAN toolhead? On Klipper and Kalico the Smart Head runs over **USB** — both mode switches go to
 > USB, and the CAN position is for RepRapFirmware. Your printer's own CAN bus is a separate thing; the guide says
 > what to keep and what to remove.
