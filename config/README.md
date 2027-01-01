@@ -35,7 +35,7 @@ Then in whichever file does your includes, swap the toolboard line:
 
 Order matters: `indx-toolhead.cfg` before Bondtech's macro package, and `homing.cfg` last.
 
-## Three things you still have to edit by hand
+## Four things you still have to edit by hand
 
 1. **`[mcu indxmcu] serial:`** in `indx-toolhead.cfg` — yours, from `ls /dev/serial/by-id/`.
 2. **`[stepper_y] position_min:`** in your own printer config — it defaults to `0`, and front docks
@@ -43,6 +43,13 @@ Order matters: `indx-toolhead.cfg` before Bondtech's macro package, and `homing.
 3. **`[safe_z_home]`** — delete it. It and INDX's `[homing_override]` both hook `G28` without
    erroring (whichever loads second wraps the first), and `safe_z_home` would drag the head to its
    own XY and home Z there, bypassing the tool fetch.
+4. **`[load_cell_probe] z_offset:`** in `indx-toolhead.cfg` — the shipped `-0.15` is a placeholder,
+   and you must edit this line **by hand** after calibrating. `SAVE_CONFIG` cannot do it for you:
+   autosave writes into `printer.cfg`, and Klipper refuses to override an option that an included
+   file sets, so it fails with `option 'z_offset' conflicts with included value` and quietly leaves
+   the placeholder running. `Z_OFFSET_APPLY_PROBE` still prints the right number — paste it in and
+   `FIRMWARE_RESTART`. For a nozzle-contact probe expect something near `0.000`. The load cell's own
+   `counts_per_gram` and `reference_tare_counts` autosave normally; only `z_offset` is affected.
 
 ## What else goes
 
